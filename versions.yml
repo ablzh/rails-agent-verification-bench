@@ -1,0 +1,50 @@
+# Pinned benchmark & verification dependency manifest.
+# Update frozen_digests via: ruby bin/freeze_manifest --write
+
+benchmark:
+  fizzy_repo: https://github.com/basecamp/fizzy
+  fizzy_commit: 8112b3dbafeea72225c1ed09ae170e8cbe2d1195
+  ai_evals_repo: https://github.com/rails/ai-evals
+  ai_evals_commit: 89695d06
+  upstream_fizzy_image: ghcr.io/evilmartians/lemans-fizzy@sha256:606372223ae2b1184a5973a8bbf4faa6fdfa16e039d3256b1234e9eeabf489a1
+  lemans_repo: https://github.com/rails/lemans
+  lemans_min_version: "2.0.0"
+
+runtime:
+  ruby: "3.4.8"
+  trial_timeout_minutes: 90
+  mode6_handoff_minutes: 75
+  hook_timeout_seconds: 60
+  repetitions_per_cell: 3
+  bootstrap_seed: 295
+  bootstrap_draws: 10000
+
+checkers:
+  sorbet: "0.6.13724"
+  tapioca: "0.20.0"
+  database_consistency: "3.1.2"
+  archspec: "1.2.2"
+  rubocop: "1.81.7"
+  rubocop_rails: "2.34.0"
+  brakeman: "8.0.4"
+
+# Prior-exposure disclosure for Mode 2 skill authoring:
+# Skills were drafted strictly from Rails 8 documentation and baseline Fizzy conventions;
+# hidden verification_test.rb and solution.patch files were not used during drafting.
+mode2_frozen_date: "2026-12-17"
+
+frozen_digests:
+  modes/agents_md/mode1_baseline.md: f72e3976727bb84d6e4dbcbea62dc63b8dea353f992d79729d9335b02dab18ac
+  modes/agents_md/mode2_skills.md: 46b23d1962517a31c43be35c95466df163d9e27c7ea3552ad7235a2ab32bc910
+  modes/agents_md/mode3_sorbet.md: a8feedcde1407212c85db0e3dd31259540f1c4051a277d315d50324b0e5a0bcb
+  modes/agents_md/mode4_batch.md: 9bfb05d9bf7ced2d8dd688accbc4f76a6839cf34dd91aa36d8827641f63b2e24
+  modes/agents_md/mode5_hooks.md: 692adf8c87bd74d4bf2e32d968edf83c3d6d63c27deda674c19f05ac8dfa03da
+  modes/agents_md/mode6_critic.md: f72e3976727bb84d6e4dbcbea62dc63b8dea353f992d79729d9335b02dab18ac
+  modes/skills/rails-auth-api-security/SKILL.md: b20c8fa20870a1518e32edaa0e0ef6f649ca5f7aed26d9566b52af0425c557f1
+  modes/skills/rails-browser-testing/SKILL.md: 17310b366419383464f3d8a45c544465dc378dd5b7cfe34562ba63a871cbb373
+  modes/skills/rails-engines-and-deploy/SKILL.md: 54441f65673b07874f02a94354b2cb11db17df0e3fd513725c62a794e3a67515
+  modes/skills/rails-hotwire-stimulus/SKILL.md: b800389dcb3f9a98b6f1da3ad828458327285e34e98d48209f293c2c3379b31f
+  modes/skills/rails-i18n-conventions/SKILL.md: 4bf1130802083125a552a7b969e9d5bed8346aee032f3773c261bdf135438ae3
+  modes/skills/rails-jobs-and-transactions/SKILL.md: 7972fbed69532e178d4473a7c20c6f0b1338412ab73c4b31ab682a5e1e25087e
+  modes/skills/rails-safe-migrations/SKILL.md: 9033fe5c633cd487263a9c9d32aa781efab06d07dcc7c4106534b876bb5bd991
+  modes/skills/rails-schema-and-queries/SKILL.md: 1752f7007c32a032506426a50bc25389d102cc506b6fde1b9f978ed9294c9ee7

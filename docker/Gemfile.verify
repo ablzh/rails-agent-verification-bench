@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+# Isolated overlay Gemfile installed under /opt/verify so /app/Gemfile and
+# /app/Gemfile.lock remain untouched in every trial and verifier container.
+
+base_gemfile = File.expand_path(ENV.fetch("BASE_GEMFILE", "Gemfile"), "/app")
+eval_gemfile(base_gemfile)
+
+gem "database_consistency", "3.1.2", require: false
+gem "archspec", "1.2.2", require: false # pinned to avoid Prism version conflict on Ruby 3.4.8
+gem "rubocop-rails", "2.34.0", require: false
+gem "sorbet", "0.6.13724", require: false
+gem "tapioca", "0.20.0", require: false
+gem "brakeman", "8.0.4", require: false unless dependencies.any? { |d| d.name == "brakeman" }

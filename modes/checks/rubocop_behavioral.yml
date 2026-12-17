@@ -1,0 +1,47 @@
+# Behavioral-only RuboCop-Rails profile for Modes 4 & 5 and post-handoff audits.
+# Cosmetic Style/Layout/Metrics/Naming cops are explicitly disabled so feedback
+# targets functional, database, concurrency, and security bugs only.
+
+inherit_from:
+  - /opt/verify/baselines/.rubocop_behavioral_todo.yml
+
+plugins:
+  - rubocop-rails
+
+AllCops:
+  NewCops: disable
+  TargetRubyVersion: 3.4
+  Exclude:
+    - "db/schema*.rb"
+    - "saas/db/saas_schema.rb"
+    - "sorbet/**/*"
+    - "vendor/**/*"
+    - "tmp/**/*"
+    - "node_modules/**/*"
+
+Style:
+  Enabled: false
+
+Layout:
+  Enabled: false
+
+Metrics:
+  Enabled: false
+
+Naming:
+  Enabled: false
+
+Bundler:
+  Enabled: false
+
+Gemspec:
+  Enabled: false
+
+Lint:
+  Enabled: true
+
+Security:
+  Enabled: true
+
+Rails:
+  Enabled: true

@@ -1,0 +1,35 @@
+{
+  "mode5-verification": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ruby /opt/verify/hooks/pre_tool_use.rb",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ruby /opt/verify/hooks/post_tool_use.rb",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "ruby /opt/verify/hooks/pre_invocation.rb",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+
+# Parameterized verification layer built on top of either the standard Fizzy
+# base image (19 tasks) or the ft-saas-billing image (SAAS=1, Gemfile.saas).
+#
+# All verification gems, configs, frozen baselines, Tapioca RBIs, and hook
+# scripts live outside /app (under /opt/verify) so /app stays identical to the
+# upstream baseline for clean lemans patch sealing and isolated grading.
+
+ARG BASE_IMAGE=ghcr.io/evilmartians/lemans-fizzy@sha256:606372223ae2b1184a5973a8bbf4faa6fdfa16e039d3256b1234e9eeabf489a1
+FROM ${BASE_IMAGE}
+
+ARG BASE_GEMFILE=Gemfile
+ARG SORBET_INCLUDE_SAAS=false
+ARG INSTALL_AGY=true
+
+ENV VERIFY_ROOT=/opt/verify \
+    VERIFY_BASE_GEMFILE=${BASE_GEMFILE} \
+    AGY_CLI_DISABLE_AUTO_UPDATE=true
+
+# Pre-bake agy CLI so trials can run with allowlisted network access
+# (lemans's AntigravityAgent#install skips download when `command -v agy` succeeds).
+RUN if [ "$INSTALL_AGY" = "true" ] && ! command -v agy >/dev/null 2>&1; then \
+      curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin; \
+    fi
+
+RUN mkdir -p /opt/verify/checks /opt/verify/hooks /opt/verify/baselines /opt/verify/sorbet-base
+
+COPY docker/Gemfile.verify /opt/verify/Gemfile
+COPY modes/checks/ /opt/verify/checks/
+COPY modes/hooks/ /opt/verify/hooks/
+RUN chmod +x /opt/verify/checks/bin_verify /opt/verify/hooks/*.rb
+
+# Install pinned verification gems into /opt/verify without mutating /app/Gemfile.lock.
+RUN BASE_GEMFILE=${BASE_GEMFILE} BUNDLE_GEMFILE=/opt/verify/Gemfile \
+      bundle install --jobs 4 --retry 3 && \
+    rm -rf ~/.bundle/
+
+# Generate frozen baseline todo files and pre-generated Tapioca RBIs outside /app,
+# then verify /app remains completely clean.
+RUN set -eu; \
+    cd /app; \
+    export BASE_GEMFILE=${BASE_GEMFILE}; \
+    export BUNDLE_GEMFILE=/opt/verify/Gemfile; \
+    export RAILS_ENV=test; \
+    bundle exec database_consistency --generate-todo -c /opt/verify/checks/database_consistency.yml && \
+      mv /app/.database_consistency.todo.yml /opt/verify/baselines/.database_consistency.todo.yml; \
+    bundle exec rubocop --config /opt/verify/checks/rubocop_behavioral.yml \
+      --auto-gen-config --no-exclude-limit --auto-gen-only-exclude \
+      --auto-gen-timestamp=false || true; \
+      [ -f /app/.rubocop_todo.yml ] && mv /app/.rubocop_todo.yml /opt/verify/baselines/.rubocop_behavioral_todo.yml || touch /opt/verify/baselines/.rubocop_behavioral_todo.yml; \
+    bundle exec archspec check --config /opt/verify/checks/archspec.rb --generate-todo || true; \
+      [ -f /app/.archspec_todo.yml ] && mv /app/.archspec_todo.yml /opt/verify/baselines/.archspec_todo.yml || touch /opt/verify/baselines/.archspec_todo.yml; \
+    mkdir -p /app/sorbet; \
+    printf '%s\n' '--dir' '.' '--ignore=tmp/' '--ignore=log/' '--ignore=vendor/' '--ignore=script/' '--ignore=config/ci.rb' > /app/sorbet/config; \
+    if [ "${SORBET_INCLUDE_SAAS}" != "true" ]; then \
+      echo '--ignore=saas/' >> /app/sorbet/config; \
+    fi; \
+    bundle exec tapioca gems --workers 2; \
+    bundle exec tapioca dsl --workers 2; \
+    mv /app/sorbet /opt/verify/sorbet-base/sorbet; \
+    rm -rf /app/tmp /app/log/*.log; \
+    git status --porcelain | grep -q . && { echo "ERROR: /app is dirty after verify layer build"; git status --short; exit 1; } || true

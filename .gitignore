@@ -1,0 +1,11 @@
+.DS_Store
+tmp/
+work/
+vendor/
+results/*.log
+results/raw/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env
+.env.*

@@ -1,0 +1,63 @@
+# Official 20 rails/ai-evals Stage 2 feature tasks (basecamp/fizzy@8112b3d)
+# grouped into 4 functional strata for descriptive reporting and Mode 2 skill assignment.
+# Tasks with evil_martians_shared: true overlap with Irina Nazarova's 4-task typing study.
+
+strata:
+  schema_migrations_queries:
+    title: "Schema, Migrations, Queries & Domain Data"
+    skills:
+      - rails-schema-and-queries
+      - rails-safe-migrations
+    tasks:
+      - id: ft-account-id-rollout
+        legacy_migration_replay: true
+      - id: ft-active-storage-tracking
+        evil_martians_shared: true
+      - id: ft-card-reactions
+        evil_martians_shared: true
+      - id: ft-card-stalled-quiet-clock
+      - id: ft-entropy-sweep
+      - id: ft-mysql-fulltext-search-foundation
+
+  async_auth_apis_security:
+    title: "Async Jobs, Auth, APIs & Security"
+    skills:
+      - rails-jobs-and-transactions
+      - rails-auth-api-security
+    tasks:
+      - id: ft-activity-feed-api
+      - id: ft-board-publish-unpublish-public-boundary
+        evil_martians_shared: true
+      - id: ft-cancelled-account-cleanup
+      - id: ft-data-export-and-import
+      - id: ft-notification-bundle-window-overlap
+        evil_martians_shared: true
+      - id: ft-web-push-device-delivery
+      - id: ft-webhook-delivery-trust-and-restart
+
+  hotwire_browser_flows:
+    title: "Hotwire / Stimulus & Browser Flows"
+    skills:
+      - rails-hotwire-stimulus
+      - rails-browser-testing
+    tasks:
+      - id: ft-card-drop-settled-landing
+        browser: true
+      - id: ft-comment-reaction-live-echo
+        browser: true
+      - id: ft-email-code-sign-in
+        browser: true
+      - id: ft-local-time-human-clock
+        browser: true
+
+  i18n_deploy_saas_engine:
+    title: "I18n, Deployment & SaaS Engine"
+    skills:
+      - rails-i18n-conventions
+      - rails-engines-and-deploy
+    tasks:
+      - id: ft-i18n-support
+      - id: ft-kamal-deploy
+        difficulty: medium
+      - id: ft-saas-billing
+        billing_image: true

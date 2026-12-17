@@ -1,0 +1,80 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Computes or verifies SHA-256 digests of frozen AGENTS.md and Mode 2 SKILL.md files
+# against versions.yml. Stdlib only.
+#
+# Usage:
+#   ruby bin/freeze_manifest            # print current SHA-256 block for versions.yml
+#   ruby bin/freeze_manifest --write    # update frozen_digests in versions.yml
+#   ruby bin/freeze_manifest --verify   # exit non-zero if any digest differs or is missing
+
+require "digest"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+VERSIONS_PATH = File.join(ROOT, "versions.yml")
+
+def current_digests
+  patterns = [
+    File.join(ROOT, "modes/agents_md/*.md"),
+    File.join(ROOT, "modes/skills/*/SKILL.md")
+  ]
+  files = patterns.flat_map { |p| Dir.glob(p) }.sort
+  raise "No frozen prompt/skill files found under modes/" if files.empty?
+
+  files.each_with_object({}) do |abs, map|
+    rel = abs.delete_prefix("#{ROOT}/")
+    map[rel] = Digest::SHA256.file(abs).hexdigest
+  end
+end
+
+def verify!(actual)
+  data = YAML.safe_load_file(VERSIONS_PATH)
+  recorded = data["frozen_digests"] || {}
+  errors = []
+
+  (actual.keys | recorded.keys).sort.each do |path|
+    if !recorded.key?(path)
+      errors << "UNRECORDED: #{path}"
+    elsif !actual.key?(path)
+      errors << "MISSING FILE: #{path}"
+    elsif recorded[path] != actual[path]
+      errors << "MISMATCH: #{path}\n  expected: #{recorded[path]}\n  actual:   #{actual[path]}"
+    end
+  end
+
+  if errors.empty?
+    puts "Manifest OK: #{actual.size} frozen files match versions.yml"
+  else
+    abort "Manifest verification FAILED:\n#{errors.join("\n")}"
+  end
+end
+
+def write!(actual)
+  raw = File.read(VERSIONS_PATH)
+  block = +"frozen_digests:\n"
+  actual.each { |path, sha| block << "  #{path}: #{sha}\n" }
+
+  updated = if raw.match?(/^frozen_digests:\n(?:  .+\n)*/)
+    raw.sub(/^frozen_digests:\n(?:  .+\n)*/, block)
+  else
+    "#{raw.rstrip}\n\n#{block}"
+  end
+
+  File.write(VERSIONS_PATH, updated)
+  puts "Updated #{VERSIONS_PATH} with #{actual.size} SHA-256 digests."
+end
+
+if __FILE__ == $PROGRAM_NAME
+  actual = current_digests
+  case ARGV.first
+  when "--verify"
+    verify!(actual)
+  when "--write"
+    write!(actual)
+  else
+    puts "frozen_digests:"
+    actual.each { |path, sha| puts "  #{path}: #{sha}" }
+  end
+end

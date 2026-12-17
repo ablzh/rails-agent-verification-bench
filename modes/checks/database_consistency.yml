@@ -1,0 +1,9 @@
+# database_consistency profile for Mode 4 and post-handoff audits.
+# Existing baseline findings are frozen in /opt/verify/baselines/.database_consistency.todo.yml
+# so only newly introduced model/schema mismatches fail verification.
+
+inherit_from: /opt/verify/baselines/.database_consistency.todo.yml
+
+DatabaseConsistencyDatabases:
+  primary:
+    enabled: true
