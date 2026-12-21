@@ -1,0 +1,116 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Generates a local gitignored lemans v2 bench directory (`work/bench`) wired to
+# the 20 Stage 2 Fizzy tasks from an existing `rails/ai-evals` checkout and our
+# verification Docker images (without vendoring benchmark assets into git).
+#
+# Usage:
+#   ruby bin/setup_bench --ai-evals ../ai-evals \
+#     [--base-image fizzy-verify-base:8112b3d] \
+#     [--billing-image fizzy-verify-billing:8112b3d] \
+#     [--network allowlist|public]
+
+require "fileutils"
+require "optparse"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+OUT_DIR = File.join(ROOT, "work/bench")
+
+options = {
+  ai_evals: File.expand_path("../ai-evals", ROOT),
+  base_image: "fizzy-verify-base:8112b3d",
+  billing_image: "fizzy-verify-billing:8112b3d",
+  network: "public"
+}
+
+OptionParser.new do |o|
+  o.banner = "Usage: ruby bin/setup_bench [options]"
+  o.on("--ai-evals PATH", "Path to rails/ai-evals checkout (default: ../ai-evals)") { |v| options[:ai_evals] = File.expand_path(v) }
+  o.on("--base-image IMAGE", "Docker image for 19 standard Fizzy tasks") { |v| options[:base_image] = v }
+  o.on("--billing-image IMAGE", "Docker image for ft-saas-billing") { |v| options[:billing_image] = v }
+  o.on("--network MODE", "Agent network mode: public or allowlist (default: public)") { |v| options[:network] = v }
+end.parse!
+
+tasks_src = File.join(options[:ai_evals], "tasks")
+abort "ai-evals tasks directory not found at #{tasks_src}" unless File.directory?(tasks_src)
+
+strata = YAML.safe_load_file(File.join(ROOT, "modes/strata.yml")).fetch("strata")
+task_entries = strata.values.flat_map { |s| s.fetch("tasks") }
+
+FileUtils.rm_rf(OUT_DIR)
+FileUtils.mkdir_p(File.join(OUT_DIR, "tasks"))
+
+net_yaml = if options[:network] == "allowlist"
+  <<~YAML.chomp
+        network:
+          mode: allowlist
+          hosts:
+            - generativelanguage.googleapis.com
+            - daily-cloudcode-pa.sandbox.googleapis.com
+            - cloudcode-pa.googleapis.com
+            - oauth2.googleapis.com
+  YAML
+else
+  <<~YAML.chomp
+        network:
+          mode: public
+  YAML
+end
+
+bench_yml = <<~YAML
+  version: 1
+
+  environment:
+    profiles:
+      fizzy:
+        image: #{options[:base_image]}
+    resources:
+      cpus: 2
+      memory: 4GB
+      storage: 8GB
+    build_timeout: 30m
+    network:
+      mode: public
+
+  agent:
+    timeout: 90m
+    step_limit: 0
+    exec_timeout: 0
+    environment:
+  #{net_yaml}
+
+  verifier:
+    timeout: 10m
+    command: ruby -Itest -report-lemans /tests/verification_test.rb
+    preverify: bin/rails test
+    restore:
+      - bin
+YAML
+
+File.write(File.join(OUT_DIR, "bench.yml"), bench_yml)
+
+task_entries.each do |entry|
+  id = entry.fetch("id")
+  src = File.join(tasks_src, id)
+  abort "Missing task in ai-evals: #{src}" unless File.directory?(src)
+
+  dest = File.join(OUT_DIR, "tasks", id)
+  if entry["billing_image"]
+    FileUtils.mkdir_p(dest)
+    %w[instruction.md RATIONALE.md solution.patch verification_test.rb].each do |file|
+      file_src = File.join(src, file)
+      FileUtils.ln_s(file_src, File.join(dest, file)) if File.exist?(file_src)
+    end
+    File.write(File.join(dest, "bench.yml"), <<~YAML)
+      environment:
+        image: #{options[:billing_image]}
+    YAML
+  else
+    FileUtils.ln_s(src, dest)
+  end
+end
+
+puts "Generated #{OUT_DIR} with #{task_entries.size} Stage 2 Fizzy tasks."
+puts "Verify with: bundle exec lemans tasks --bench work/bench"

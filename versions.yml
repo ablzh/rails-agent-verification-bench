@@ -5,10 +5,11 @@ benchmark:
   fizzy_repo: https://github.com/basecamp/fizzy
   fizzy_commit: 8112b3dbafeea72225c1ed09ae170e8cbe2d1195
   ai_evals_repo: https://github.com/rails/ai-evals
-  ai_evals_commit: 89695d06
+  ai_evals_commit: 5d79e25c
   upstream_fizzy_image: ghcr.io/evilmartians/lemans-fizzy@sha256:606372223ae2b1184a5973a8bbf4faa6fdfa16e039d3256b1234e9eeabf489a1
   lemans_repo: https://github.com/rails/lemans
-  lemans_min_version: "2.0.0"
+  lemans_version: "2.0.0.rc.1"
+  lemans_commit: df6de103
 
 runtime:
   ruby: "3.4.8"

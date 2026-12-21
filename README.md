@@ -24,7 +24,10 @@ Everything else — the Docker verification layer (`docker/`), `bin/verify` (`mo
 ## Repository layout
 
 ```text
+├── Gemfile                 # Pins rails/lemans 2.0.0.rc.1 from git source (df6de103)
 ├── versions.yml            # Pinned SHAs, gem versions, and frozen SHA-256 digests
+├── lib/
+│   └── modes.rb            # lemans v2 extension registering mode1-baseline .. mode6-critic
 ├── docker/
 │   ├── Dockerfile.verify   # Parameterized verification layer over Fizzy base or billing image
 │   └── Gemfile.verify      # Isolated overlay Gemfile (does not touch /app/Gemfile)
@@ -35,10 +38,11 @@ Everything else — the Docker verification layer (`docker/`), `bin/verify` (`mo
 │   ├── checks/             # bin_verify + RuboCop, database_consistency, ArchSpec configs
 │   └── hooks/              # agy Mode 5 hooks (hooks.json + PreToolUse/PostToolUse/PreInvocation)
 ├── bin/
+│   ├── setup_bench         # Builds local gitignored work/bench for all 20 Fizzy tasks
 │   ├── analyze             # Stdlib Ruby statistical analysis (sign-flip, Holm-Bonferroni, bootstrap CIs)
 │   └── freeze_manifest     # Computes/verifies SHA-256 digests of frozen AGENTS.md and SKILL.md
 └── test/
-    └── smoke_test.rb       # Zero-dependency Ruby self-checks for manifest, hooks, bin_verify, analyze
+    └── smoke_test.rb       # Zero-dependency Ruby self-checks for manifest, hooks, bin_verify, analyze, modes
 ```
 
 ## Quick checks (host, Ruby 3.4+ / 4.0+, zero gems required)
@@ -76,10 +80,29 @@ docker build -f docker/Dockerfile.verify \
   -t fizzy-verify-billing:8112b3d .
 ```
 
+## Running calibration and single-mode tests via `lemans` v2
+
+```sh
+bundle install
+
+# Generate local work/bench pointing at your rails/ai-evals checkout (at 5d79e25c+)
+ruby bin/setup_bench --ai-evals ../ai-evals
+bundle exec lemans tasks --bench work/bench
+
+# 1. Calibrate verifier with nop (expect 0.00) and oracle (expect 1.00)
+bundle exec lemans run --bench work/bench --agent nop --task ft-card-reactions
+bundle exec lemans run --bench work/bench --agent oracle --task ft-card-reactions
+
+# 2. Run a verification mode (mode1-baseline .. mode6-critic)
+bundle exec lemans -r ./lib/modes.rb run --bench work/bench \
+  --agent mode4-batch --model gemini-4-neon#high --task ft-card-reactions
+```
+
 ## Status
 
 - [x] Frozen `AGENTS.md` templates, stratum-level Mode 2 `SKILL.md` guides, and SHA-256 manifest
 - [x] Checker configs, `bin/verify` with pre-fix diff snapshots, Mode 5 `agy` hooks, parameterized Docker layer
+- [x] `lemans 2.0.0.rc.1` (from git source `df6de103`) + 6-mode extension (`lib/modes.rb`) + `bin/setup_bench`
 - [x] Stdlib Ruby statistical analyzer (`bin/analyze`) synced with `lemans v2` (`solved` / `reward`)
-- [ ] `lemans v2` extension (`lib/modes.rb`) and batch orchestrator (waiting on `rails/lemans` v2 release)
-- [ ] `nop` / `oracle` validation across all 20 tasks and 360 scheduled runs
+- [ ] Build `fizzy-verify-base` / `fizzy-verify-billing` images and run `nop` / `oracle` validation across all 20 tasks
+- [ ] Batch scheduler (360 shuffled cells + quota pause/retry + `runs.csv` export) and automated post-audit script

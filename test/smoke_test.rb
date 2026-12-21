@@ -125,4 +125,20 @@ end
 out, status = Open3.capture2e("ruby", File.join(ROOT, "bin/analyze"), "--self-test")
 assert(status.success? && out.include?("Self-test OK!"), "bin/analyze --self-test failed: #{out}")
 
+# 6. lemans v2 6-mode extension loads and registers all 6 agents (when bundled)
+if File.file?(File.join(ROOT, "Gemfile.lock"))
+  mode_check = <<~RB
+    require_relative "lib/modes"
+    %w[mode1-baseline mode2-skills mode3-sorbet mode4-batch mode5-hooks mode6-critic].each do |name|
+      raise "Missing agent: \#{name}" unless Lemans::Agents.names.include?(name)
+      Lemans::Agents.lookup(name)
+    end
+    s = VerificationModes.stratum_for("ft-card-reactions")
+    raise "Bad stratum: \#{s}" unless s[:skills] == %w[rails-schema-and-queries rails-safe-migrations]
+    puts "MODES_OK"
+  RB
+  m_out, m_status = Open3.capture2e("bundle", "exec", "ruby", "-e", mode_check, chdir: ROOT)
+  assert(m_status.success? && m_out.include?("MODES_OK"), "lib/modes.rb check failed: #{m_out}")
+end
+
 puts "ALL SMOKE TESTS PASSED!"
