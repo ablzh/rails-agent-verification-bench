@@ -10,15 +10,13 @@ require "fileutils"
 require "json"
 require "securerandom"
 require "time"
+require_relative "paths"
 
 LOG_DIR = ENV.fetch("HOOK_LOG_DIR", "/run/verify-hooks")
-PENDING_PATH = File.join(LOG_DIR, "pending.jsonl")
+PENDING_PATH = File.join(HookPaths::QUEUE, "pending.jsonl")
 
 def log_event(record)
-  FileUtils.mkdir_p(LOG_DIR)
-  File.open(File.join(LOG_DIR, "events.jsonl"), "a") { |f| f.puts(JSON.generate(record)) }
-rescue StandardError
-  nil
+  Recorder.emit("hooks", record, dir: LOG_DIR)
 end
 
 begin
@@ -31,7 +29,7 @@ begin
     exit 0
   end
 
-  drained_path = File.join(LOG_DIR, "draining-#{SecureRandom.hex(4)}.jsonl")
+  drained_path = File.join(HookPaths::QUEUE, "draining-#{SecureRandom.hex(4)}.jsonl")
   begin
     File.rename(PENDING_PATH, drained_path)
   rescue Errno::ENOENT

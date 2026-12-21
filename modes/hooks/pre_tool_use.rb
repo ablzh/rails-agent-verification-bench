@@ -8,6 +8,7 @@
 require "fileutils"
 require "json"
 require "time"
+require_relative "paths"
 
 LOG_DIR = ENV.fetch("HOOK_LOG_DIR", "/run/verify-hooks")
 
@@ -22,6 +23,7 @@ PROTECTED_PATTERNS = [
   /#{BOUNDARY}\.database_consistency[^\/\s'"]*\.ya?ml\b/,
   /#{BOUNDARY}\.?archspec[^\/\s'"]*\.(?:rb|ya?ml)\b/,
   /#{BOUNDARY}sorbet\/config\b/,
+  /#{BOUNDARY}(?:AGENTS\.md|\.agent\/skills\/)/,
   /#{BOUNDARY}bin\/verify\b/,
   /#{BOUNDARY}(?:\.agents\/)?hooks\.json\b/
 ].freeze
@@ -29,10 +31,7 @@ PROTECTED_PATTERNS = [
 WRITE_CMD_RE = /\b(?:rm|mv|cp|tee|chmod|truncate|dd|perl\s+-i|ruby\s+-i|sed\s+-i|git\s+(?:checkout|restore|apply))\b|>{1,2}/
 
 def log_event(record)
-  FileUtils.mkdir_p(LOG_DIR)
-  File.open(File.join(LOG_DIR, "events.jsonl"), "a") { |f| f.puts(JSON.generate(record)) }
-rescue StandardError
-  nil
+  Recorder.emit("hooks", record, dir: LOG_DIR)
 end
 
 def protected_match(str)
@@ -75,6 +74,10 @@ begin
       target = cmd
       denied_reason = "Blocked by file policy: shell command attempts to modify a protected verification/config path."
     end
+  end
+
+  if !denied_reason && name == "run_command" && File.file?("/run/verification-base")
+    File.write(HookPaths.before_path(payload), JSON.generate(HookPaths.files("/app")))
   end
 
   if denied_reason

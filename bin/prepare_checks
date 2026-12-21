@@ -1,0 +1,29 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require_relative "../lib/check_environment"
+
+STDOUT.sync = true
+bench = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+bench.tasks.each do |task|
+  next unless ARGV.empty? || ARGV.include?(task.name)
+  path = CheckEnvironment.baseline_path(task)
+  id = CheckEnvironment.input_id(task)
+  next if path.file? && JSON.parse(path.read)["id"] == id
+  CheckEnvironment.offline(task) do |env|
+    CheckEnvironment.install(env, task, baseline: false)
+    results = CheckEnvironment.run(env, %w[database_consistency archspec rubocop_rails brakeman])
+    results.each { |r| raise "#{task.name} #{r["checker"]}: #{r["error"]}" if r["error"] }
+    CheckEnvironment.types(env)
+    type = CheckEnvironment.run(env, ["sorbet"]).first
+    raise "#{task.name}: #{type["error"]}" if type["error"]
+    results << type
+    data = results.to_h { |r| r.values_at("checker", "findings") }
+    puts "#{task.name} raw findings #{data.transform_values(&:size)}"
+    path.dirname.mkpath
+    tmp = path.sub_ext(".tmp")
+    tmp.write(JSON.pretty_generate(data.merge("id" => id)))
+    tmp.rename(path)
+  end
+end

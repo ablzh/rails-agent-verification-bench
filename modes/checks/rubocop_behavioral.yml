@@ -2,13 +2,6 @@
 # Cosmetic Style/Layout/Metrics/Naming cops are explicitly disabled so feedback
 # targets functional, database, concurrency, and security bugs only.
 
-inherit_from:
-  - /opt/verify/baselines/.rubocop_behavioral_todo.yml
-
-inherit_mode:
-  merge:
-    - Exclude
-
 plugins:
   - rubocop-rails
 

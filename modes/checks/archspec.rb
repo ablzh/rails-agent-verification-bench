@@ -4,7 +4,6 @@
 # Keeps controller APIs and controller classes out of models, jobs, mailers, and services.
 
 root "/app"
-todo "/opt/verify/baselines/.archspec_todo.yml"
 
 architecture :rails, components: {
   controllers: %w[app/controllers/**/*.rb saas/app/controllers/**/*.rb],
