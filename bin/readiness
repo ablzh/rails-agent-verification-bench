@@ -1,0 +1,93 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Recheck the original artifacts, not just counts in a summary. This command
+# never starts a solver, grades a patch or contacts a model.
+require "bundler/setup"
+require "optparse"
+require_relative "../lib/series"
+
+bench = "work/bench-ready"
+calibration = pilot = nil
+OptionParser.new do |o|
+  o.on("--bench DIR") { |v| bench = v }
+  o.on("--calibration DIR") { |v| calibration = v }
+  o.on("--pilot DIR") { |v| pilot = v }
+end.parse!
+abort "Supply --calibration DIR and/or --pilot DIR" unless calibration || pilot
+config = Lemans::Config.load_file(bench)
+data = Series.inputs(config, { "model" => VerificationModes::RUNTIME.fetch("model") })
+expected = data.fetch("tests")
+raise "Wrong scope" unless expected.size == 20 && expected.values.sum(&:size) == 179
+
+if calibration
+  runtime = Results.read("#{calibration}/runtime.json")
+  raise "Inconsistent calibration environment" unless runtime["concurrency"] == 1 &&
+    runtime["sandbox"] == data.dig("code", "lib/sandbox.rb") && runtime["grade"] == data.dig("code", "lib/grade.rb")
+  summary = JSON.parse(File.read("#{calibration}/summary.json"))
+  raise "Incomplete calibration" unless summary.size == 40 && summary.all? { |row| row["valid"] }
+  %w[nop oracle].each do |name|
+    files = Dir.glob("#{calibration}/#{name}/**/result.json")
+    raise "Expected 20 #{name} trials" unless files.size == 20
+    hidden = 0
+    completed = files.map do |file|
+      dir = File.dirname(file)
+      result = Results.read(file)
+      task = result.fetch("task")
+      evidence = Results.read("#{dir}/evidence.json")
+      checks = Results.read("#{dir}/checks.json")["checks"]
+      ok = result["profile_digest"] == data["profile"] && result["task_digest"] == data["tasks"].fetch(task) &&
+        result["agent"] == name && result["model"] == "none" && result.dig("outcome", "name") == "completed" &&
+        result.dig("outcome", "scored") && result["reward"] == (name == "nop" ? 0.0 : 1.0) && !evidence["error"] &&
+        summary.one? { |s| s["trial"] == result["trial"] && s["task"] == task && s["agent"] == name && s["evidence"] == evidence }
+      if evidence["visible_exit"] == 0 && checks
+        ok &&= checks.keys.sort == expected.fetch(task) && evidence["checks"] == checks.size &&
+          [0, 1].include?(evidence["hidden_exit"])
+        ok &&= evidence["hidden_exit"].zero? && checks.values.all?("pass") if name == "oracle"
+        hidden += checks.size
+      else
+        ok &&= name == "nop" && evidence["visible_exit"] == 1
+      end
+      raise "Invalid #{name} on #{task}" unless ok
+      task
+    end
+    raise "Wrong scope" unless completed.sort == expected.keys.sort
+    puts "#{name} 20/20, #{hidden} recorded checks"
+  end
+end
+
+if pilot
+  plan = Results.read("#{pilot}/schedule.json")
+  raise "Not an isolated pilot" unless plan["pilot"] && plan["total"] == 6 && plan["reps"] == 1 &&
+    plan["cells"].map { |row| row["mode_num"] }.sort == (1..6).to_a && plan["cells"].all? { |row| row["task"] == plan["pilot"] }
+  raise "Different inputs" unless plan.fetch("inputs") == Series.inputs(config, plan)
+  failures = []
+  plan["cells"].each do |cell|
+    dir, result = Results.primary("#{pilot}/runs", cell, plan)
+    raise "Missing #{cell["mode"]}" unless dir && result.dig("outcome", "scored")
+    row = Results.row("#{pilot}/runs", cell, plan)
+    meta = Results.read("#{dir}/mode_meta.json")
+    errors = []
+    errors << "missing final audit" unless row[:audit_status] == "measured" && !row[:policy_clean].nil?
+    errors << "unconfirmed diagnostic" if Array(meta["delivery_unconfirmed"]).any?
+    errors << "hook error" if Array(meta["hook_errors"]).any?
+    errors << "checker error" if Results.events("#{dir}/verify/events.jsonl").any? { |e| e.fetch("checkers").any? { |c| c["error"] } }
+    case cell["mode_num"]
+    when 2
+      errors << "missing guides" unless meta["installed_skills"] == VerificationModes.stratum_for(cell["task"])[:skills]
+    when 3, 4
+      errors << "no verification observed" unless row[:verify_runs].positive?
+    when 5
+      errors << "no hook observed" if Results.events("#{dir}/hooks/events.jsonl").empty?
+    when 6
+      errors << "no critic handoff" if row[:critic_initial_reward].nil?
+      if row[:critic_status] == "revision_triggered" && !File.size?("#{dir}/revision.log")
+        errors << "missing revision log"
+      end
+    end
+    puts "#{cell["mode"]} trial=#{result["trial"]} reward=#{row[:reward]} #{errors.empty? ? "OK" : errors.join(", ")}"
+    failures << cell["mode"] if errors.any?
+  end
+  abort "Incomplete technical evidence for #{failures.join(", ")}" unless failures.empty?
+  puts "Technical block complete. No treatment effect estimated."
+end

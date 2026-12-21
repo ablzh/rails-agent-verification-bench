@@ -5,11 +5,12 @@
 # Stdlib only (Ruby 3.2+ / 4.0+).
 #
 # Usage:
-#   ruby scripts/analyze_runs.rb path/to/runs.csv
-#   ruby scripts/analyze_runs.rb --self-test
+#   ruby bin/analyze path/to/runs.csv
+#   ruby bin/analyze --self-test
 
 require "csv"
 require "optparse"
+require "yaml"
 
 MODES = {
   1 => "Baseline",
@@ -115,20 +116,24 @@ end
 
 def load_primary_cells(csv_text)
   rows = CSV.parse(csv_text, headers: true)
+  %w[scope series model].each do |field|
+    raise ArgumentError, "Mixed #{field}" if rows.headers.include?(field) && rows[field].uniq.size > 1
+  end
   cells = {}
 
   rows.each do |row|
     next if row["status"].to_s.strip.downcase == "interrupted"
 
     key = [row["task_id"].to_s.strip, Integer(row["mode_number"]), Integer(row["run_index"])]
-    next if cells.key?(key) # first terminal outcome wins
+    raise ArgumentError, "Duplicate trial #{key.inspect}" if cells.key?(key)
+    raise ArgumentError, "Invalid cell #{key.inspect}" if key.first.empty? || !MODES.key?(key[1])
 
     # Supports both lemans v2 columns (solved, reward, policy_reward)
     # and legacy v1 columns (benchmark_reward, benchmark_credit, credit_score).
     solved_raw = row["solved"]
     solved_raw = row["benchmark_reward"] if solved_raw.nil? || solved_raw.strip.empty?
     solved = parse_bool(solved_raw)
-    solved = (parse_float(solved_raw)&.to_i == 1) if solved.nil? && !parse_float(solved_raw).nil?
+    raise ArgumentError, "Invalid solved for #{key}" if solved.nil? && !solved_raw.to_s.strip.empty?
 
     reward_raw = row["reward"]
     reward_raw = row["benchmark_credit"] if reward_raw.nil? || reward_raw.strip.empty?
@@ -139,23 +144,31 @@ def load_primary_cells(csv_text)
     policy_reward = parse_float(policy_reward_raw)
 
     policy_clean = parse_bool(row["policy_clean"])
-    policy_clean = (policy_reward.nil? || reward.nil? || policy_reward >= reward - 1e-9) if policy_clean.nil? && !solved.nil?
+    policy_clean = policy_reward >= reward - 1e-9 if policy_clean.nil? && policy_reward && reward
+    unless solved.nil? ? reward.nil? : (reward && reward.between?(0, 1) && solved == reward.positive?)
+      raise ArgumentError, "Inconsistent solved/reward for #{key}"
+    end
+    if row["scored"] && parse_bool(row["scored"]) != !solved.nil?
+      raise ArgumentError, "Inconsistent graded flag for #{key}"
+    end
 
     cells[key] = {
       solved: solved,
       reward: reward,
       policy_reward: policy_reward,
       policy_clean: policy_clean,
-      agent_seconds: parse_float(row["agent_seconds"])
+      agent_seconds: (parse_float(row["agent_seconds"]) unless solved.nil?)
     }
   end
 
   cells
 end
 
-def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED)
+def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: nil)
   cells = load_primary_cells(csv_text)
-  tasks = cells.keys.map(&:first).uniq.sort
+  tasks = expected || cells.keys.map(&:first).uniq.sort
+  raise ArgumentError, "Empty input" if cells.empty?
+  raise ArgumentError, "Unknown task or repetition" unless cells.keys.all? { |t, _, r| tasks.include?(t) && r.between?(1, reps) }
   total_per_mode = tasks.size * reps
 
   stats = {}
@@ -164,9 +177,11 @@ def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED)
     missing = 0
     full_credits = 0
     policy_passes = 0
+    unaudited = 0
     credits = []
 
     tasks.each do |task|
+      task_credits = []
       (1..reps).each do |rep|
         cell = cells[[task, mode, rep]]
         if cell.nil? || cell[:solved].nil?
@@ -174,12 +189,14 @@ def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED)
           next
         end
         passes += 1 if cell[:solved]
+        unaudited += 1 if cell[:policy_clean].nil?
         policy_passes += 1 if cell[:solved] && cell[:policy_clean]
         unless cell[:reward].nil?
-          credits << cell[:reward]
+          task_credits << cell[:reward]
           full_credits += 1 if (cell[:reward] - 1.0).abs < 1e-9
         end
       end
+      credits << task_credits.sum.fdiv(task_credits.size) unless task_credits.empty?
     end
 
     stats[mode] = {
@@ -189,6 +206,8 @@ def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED)
       full_credits: full_credits,
       mean_credit: credits.empty? ? nil : credits.sum / credits.size.to_f,
       policy_passes: policy_passes,
+      unaudited: unaudited,
+      observed_tasks: credits.size,
       graded: total_per_mode - missing
     }
   end
@@ -253,17 +272,20 @@ end
 def render_markdown(res)
   n = res[:total_per_mode]
   lines = []
-  lines << "Задач: #{res[:tasks].size}, повторений: #{res[:reps]}, ячеек на режим: #{n}\n"
+  lines << "В анализе #{res[:tasks].size} задач, по #{res[:reps]} повтора и #{n} ячеек на режим.\n"
+  lines << "Доли и контрасты учитывают подтверждённые решения среди всех запланированных попыток. Границы показывают влияние пропусков. Средний балл даёт каждой оценённой задаче одинаковый вес.\n"
   lines << "| Режим | Solved (из #{n}) | Δ к Baseline (95% within-task CI) | Whole-task 95% CI | Missing-grade bounds | Holm-adj. *p* | Full Reward `1.00` | Mean Reward | Policy-Compliant Solved | Median Rel. Time |"
   lines << "|-------|------------------|-----------------------------------|-------------------|----------------------|---------------|--------------------|-------------|-------------------------|------------------|"
 
   MODES.each do |mode, name|
     s = res[:stats][mode]
     pass_str = "#{fmt_pct(s[:pass_rate])} (#{s[:passes]}/#{n})"
-    pass_str += " [missing: #{s[:missing]}]" if s[:missing].positive?
+    pass_str += " (оценено #{s[:graded]}, пропущено #{s[:missing]})" if s[:missing].positive?
     full_str = "#{fmt_pct(s[:full_credits].fdiv(n))} (#{s[:full_credits]}/#{n})"
     mean_str = s[:mean_credit].nil? ? "—" : format("%.3f", s[:mean_credit])
+    mean_str += " (#{s[:observed_tasks]} задач)" if s[:missing].positive?
     pol_str = "#{fmt_pct(s[:policy_passes].fdiv(n))} (#{s[:policy_passes]}/#{n})"
+    pol_str = "— (без аудита #{s[:unaudited]})" if s[:unaudited].positive?
 
     if mode == 1
       lines << "| #{mode}. #{name} | #{pass_str} | — | — | — | — | #{full_str} | #{mean_str} | #{pol_str} | `1.00×` |"
@@ -331,7 +353,8 @@ end
 if __FILE__ == $PROGRAM_NAME
   options = { reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, self_test: false }
   OptionParser.new do |o|
-    o.banner = "Usage: ruby scripts/analyze_runs.rb [options] path/to/runs.csv"
+    o.banner = "Usage: ruby bin/analyze [options] path/to/runs.csv"
+    o.on("--pilot", "Require a single six-mode technical block") { options[:pilot] = true }
     o.on("--reps N", Integer, "Scheduled repetitions per task (default: 3)") { |v| options[:reps] = v }
     o.on("--draws N", Integer, "Bootstrap draws (default: 10000)") { |v| options[:draws] = v }
     o.on("--seed N", Integer, "RNG seed (default: 295)") { |v| options[:seed] = v }
@@ -343,7 +366,21 @@ if __FILE__ == $PROGRAM_NAME
   elsif ARGV.empty?
     abort "Pass path/to/runs.csv or run with --self-test"
   else
-    res = analyze(File.read(ARGV[0]), reps: options[:reps], draws: options[:draws], seed: options[:seed])
-    puts render_markdown(res)
+    tasks = YAML.safe_load_file(File.expand_path("../modes/strata.yml", __dir__)).fetch("strata").values.flat_map { |s| s["tasks"].map { |t| t["id"] } }
+    csv = File.read(ARGV[0])
+    data = CSV.parse(csv, headers: true)
+    scope = data["scope"]&.first if data.headers.include?("scope")
+    abort "Pilot and main samples must remain separate" if scope && scope != (options[:pilot] ? "pilot" : "main")
+    if options[:pilot]
+      cells = load_primary_cells(csv)
+      abort "Expected a single complete pilot block" unless cells.size == 6 && cells.keys.map(&:first).uniq.one? &&
+        cells.keys.all? { |t, _, r| tasks.include?(t) && r == 1 } && cells.values.none? { |v| v[:solved].nil? }
+      puts "Технический пилот на #{cells.keys.first.first}. Сравнение эффективности по одной задаче не проводится."
+      cells.sort.each { |(_, m, _), r| puts "#{MODES[m]}   solved=#{r[:solved]}  reward=#{r[:reward]}  #{r[:agent_seconds]} s" }
+    else
+      abort "Use --pilot for an isolated technical block" if data.size <= 6
+      res = analyze(csv, reps: options[:reps], draws: options[:draws], seed: options[:seed], expected: tasks)
+      puts render_markdown(res)
+    end
   end
 end

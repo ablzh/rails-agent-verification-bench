@@ -7,6 +7,7 @@
 
 require "fileutils"
 require "json"
+require "csv"
 require "open3"
 require "tmpdir"
 require "yaml"
@@ -192,15 +193,17 @@ Dir.mktmpdir("matrix-audit-smoke") do |tmp|
   assert(audit["changed_files_count"] == 2, "Expected 2 changed files, got #{audit}")
   assert(audit["test_weakened_flags"].any? { |f| f["kind"] == "added_skip" }, "Missing added_skip flag: #{audit}")
   assert(audit["silencing_flags"].any? { |f| f["kind"] == "suppression_comment" }, "Missing suppression_comment flag: #{audit}")
-  assert(audit.dig("interventions", 0, "classification") == "silenced", "Expected silenced classification: #{audit}")
+  assert(audit.dig("interventions", 0, "classification") == "unknown" && audit["status"] == "not_run" && audit["total_new_findings"].nil?, "Missing evidence cannot establish delivery or success")
 
   ex_out, ex_st = Open3.capture2e(
     "ruby", File.join(ROOT, "bin/run_matrix"),
     "--schedule", sched_path, "--runs-dir", runs_dir, "--csv", csv_path, "--export-only"
   )
   assert(ex_st.success? && File.file?(csv_path), "run_matrix --export-only failed: #{ex_out}")
-  csv_lines = File.readlines(csv_path, chomp: true)
-  assert(csv_lines.size == 2 && csv_lines[1].include?(",0.0,completed,true,"), "Expected policy_reward=0.0 due to weakened test: #{csv_lines}")
+  rows = CSV.read(csv_path, headers: true)
+  row = rows.find { |r| r["cell_id"] == cell["cell_id"] }
+  assert(rows.size == 360 && row["policy_reward"] == "1.0" && row["test_weakened_flags"] == "1",
+         "A test heuristic is separate from protected paths")
 end
 
 puts "ALL SMOKE TESTS PASSED!"

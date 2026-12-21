@@ -9,10 +9,12 @@
 # - Retries quota-aborted trials fresh while logging aborted token usage.
 # - Exports runs.csv directly consumable by `bin/analyze`.
 
-require "csv"
+require "bundler/setup"
+require_relative "../lib/results"
+require_relative "../lib/provider"
 require "fileutils"
 require "json"
-require "open3"
+STDOUT.sync = true
 require "optparse"
 require "time"
 require "yaml"
@@ -21,17 +23,17 @@ ROOT = File.expand_path("..", __dir__)
 VERSIONS = YAML.safe_load_file(File.join(ROOT, "versions.yml"))
 STRATA = YAML.safe_load_file(File.join(ROOT, "modes/strata.yml")).fetch("strata")
 MODES = %w[mode1-baseline mode2-skills mode3-sorbet mode4-batch mode5-hooks mode6-critic].freeze
-QUOTA_ERR_RE = /quota|rate.?limit|429|capacity|exhausted|too many requests/i
+
 
 options = {
-  bench: File.join(ROOT, "work/bench"),
+  bench: File.join(ROOT, "work/bench-ready"),
   runs_dir: File.join(ROOT, "work/matrix-runs"),
   schedule: File.join(ROOT, "work/schedule.json"),
   csv_out: File.join(ROOT, "work/runs.csv"),
   model: VERSIONS.dig("runtime", "model") || "gemini-helium-xhigh",
   reps: Integer(VERSIONS.dig("runtime", "repetitions_per_cell") || 3),
   seed: Integer(VERSIONS.dig("runtime", "bootstrap_seed") || 295),
-  quota_image: "fizzy-verify-base:8112b3d",
+
   min_quota: 5,
   max_quota_retries: 3,
   only_rep: nil,
@@ -43,7 +45,10 @@ options = {
 
 OptionParser.new do |o|
   o.banner = "Usage: ruby bin/run_matrix [options]"
-  o.on("--bench PATH", "lemans bench dir (default: work/bench)") { |v| options[:bench] = File.expand_path(v) }
+  o.on("--pilot TASK", "isolate one technical block, requires --output") { |v| options[:pilot] = v }
+  o.on("--output PATH", "pilot directory") { |v| options[:output] = File.expand_path(v) }
+  o.on("--main", "explicitly enable execution of the main series") { options[:main] = true }
+  o.on("--bench PATH", "lemans bench dir (default: work/bench-ready)") { |v| options[:bench] = File.expand_path(v) }
   o.on("--runs-dir PATH", "root output dir for trials (default: work/matrix-runs)") { |v| options[:runs_dir] = File.expand_path(v) }
   o.on("--schedule PATH", "schedule JSON file (default: work/schedule.json)") { |v| options[:schedule] = File.expand_path(v) }
   o.on("--csv PATH", "output CSV path (default: work/runs.csv)") { |v| options[:csv_out] = File.expand_path(v) }
@@ -58,11 +63,27 @@ OptionParser.new do |o|
   o.on("--export-only", "only regenerate runs.csv from existing trials") { options[:export_only] = true }
 end.parse!
 
-def load_or_build_schedule(path, reps:, seed:, model:)
-  return JSON.parse(File.read(path)) if File.file?(path)
+abort "Unexpected arguments" unless ARGV.empty?
+if options[:pilot] || options[:output]
+  abort "Specify --pilot TASK and --output DIR together, without --main" unless options[:pilot] && options[:output] && !options[:main]
+  path = options[:output]
+  options.merge!(schedule: "#{path}/schedule.json", runs_dir: "#{path}/runs", csv_out: "#{path}/runs.csv", reps: 1)
+end
+abort "Invalid quota threshold" unless options[:min_quota].between?(5, 99)
+abort "Invalid repetitions" unless options[:reps].positive?
+abort "Invalid limit" if options[:limit] && options[:limit] < 1
+unless options[:dry_run] || options[:export_only]
+  abort "Choose --pilot TASK --output DIR or explicitly enable --main" unless options[:pilot] || options[:main]
+  abort "Quota check required" unless options[:quota_check]
+  abort "Main series requires three repetitions" if options[:main] && options[:reps] != 3
+end
+
+def load_or_build_schedule(path, reps:, seed:, model:, pilot:)
 
   rng = Random.new(seed)
   tasks = STRATA.values.flat_map { |s| s.fetch("tasks").map { |t| t.fetch("id") } }
+  raise "Unknown pilot task" if pilot && !tasks.include?(pilot)
+  tasks = [pilot] if pilot
   cells = []
 
   (1..reps).each do |rep|
@@ -81,170 +102,40 @@ def load_or_build_schedule(path, reps:, seed:, model:)
   end
 
   data = { "seed" => seed, "model" => model, "reps" => reps, "total" => cells.size, "cells" => cells }
+  data["pilot"] = pilot if pilot
+  if File.file?(path)
+    saved = JSON.parse(File.read(path))
+    abort "Existing schedule does not match requested model, seed, repetitions or cells" unless saved.except("inputs") == data
+    return saved
+  end
   FileUtils.mkdir_p(File.dirname(path))
   File.write(path, JSON.pretty_generate(data))
   data
 end
 
-def auth_token_path
-  override = ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"]
-  return File.expand_path(override) if override && !override.empty?
-
-  base = File.join(Dir.home, ".gemini/antigravity-cli/antigravity-oauth-token")
-  ["#{base}-unified", base].find { |p| File.file?(p) }
+FileUtils.mkdir_p(File.dirname(options[:schedule]))
+lock = File.open("#{options[:schedule]}.lock", "a")
+abort "Schedule already in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+schedule = load_or_build_schedule(options[:schedule], **options.slice(:reps, :seed, :model), pilot: options[:pilot])
+unless options[:dry_run] || options[:export_only]
+  require_relative "../lib/series"
+  Series.bind!(schedule, options[:schedule], Lemans::Config.load_file(options[:bench]), options[:runs_dir])
 end
-
-def check_quota(image:, model:)
-  token = auth_token_path
-  return nil unless token
-
-  out, status = Open3.capture2e(
-    "docker", "run", "--rm",
-    "-e", "HOME=/tmp/agy-home",
-    "-v", "#{token}:/tmp/agy-home/.gemini/antigravity-cli/antigravity-oauth-token:ro",
-    image, "agy", "usage"
-  )
-  return nil unless status.success?
-
-  bucket = model.start_with?("claude") ? /Claude/i : /Gemini/i
-  limits = []
-  out.each_line do |line|
-    parts = line.chomp.split("\t")
-    next unless parts.size >= 3 && parts[0].match?(bucket)
-
-    pct = parts[2].to_s[/\d+/]&.to_i
-    reset_at = parts[3].to_s.strip
-    limits << { label: parts[1].strip, remaining_pct: pct, reset_at: (reset_at.empty? ? nil : reset_at) } if pct
-  end
-  limits
-end
-
-def wait_for_quota!(image:, model:, min_quota:)
-  loop do
-    limits = check_quota(image: image, model: model)
-    return if limits.nil? || limits.empty?
-
-    low = limits.select { |l| l[:remaining_pct] <= min_quota }
-    return if low.empty?
-
-    wake_times = low.filter_map { |l| l[:reset_at] ? Time.iso8601(l[:reset_at]) : nil }
-    wake_at = wake_times.max || (Time.now.utc + 900)
-    sleep_s = [(wake_at - Time.now.utc).ceil + 60, 60].max
-    summary = low.map { |l| "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at] || '?'})" }.join(", ")
-    warn "[quota] Pausing #{sleep_s}s (#{summary}); resuming at #{(Time.now.utc + sleep_s).iso8601}"
-    sleep(sleep_s)
-  end
-end
-
-def cell_dir(runs_dir, cell)
-  File.join(runs_dir, "r#{cell['rep']}", cell["task"], cell["mode"])
-end
-
-def find_result_json(dir)
-  Dir.glob(File.join(dir, "**", "result.json")).sort.last
-end
-
-def scored_result?(result_path)
-  return false unless result_path && File.file?(result_path)
-
-  data = JSON.parse(File.read(result_path))
-  data.dig("outcome", "scored") == true
-rescue StandardError
-  false
-end
-
-def estimate_cost_usd(usage, pricing)
-  return usage["estimated_cost_usd"] if usage["estimated_cost_usd"].is_a?(Numeric)
-  return nil unless pricing
-
-  inp = usage["input_tokens"].to_f
-  out = usage["output_tokens"].to_f
-  cached = usage["cached_tokens"].to_f
-  uncached = [inp - cached, 0.0].max
-  ((uncached * pricing["input"].to_f) + (cached * pricing["cached"].to_f) + (out * pricing["output"].to_f)) / 1_000_000.0
-end
-
-def export_csv(runs_dir:, csv_out:, schedule:)
-  pricing = VERSIONS.dig("runtime", "model_pricing_per_1m_usd")
-  headers = %w[
-    cell_id rep task mode mode_num trial solved reward policy_reward outcome_name scored
-    duration_s agent_time_s verifier_time_s steps input_tokens output_tokens cached_tokens
-    estimated_cost_usd billed_cost_usd tampered_count tampered_files skills_read_count
-    sorbet_changed_rb sorbet_typed_rb verify_runs hook_findings critic_verdict
-    audit_new_findings test_weakened_flags
-  ]
-
-  rows = []
-  schedule.fetch("cells").each do |cell|
-    res_path = find_result_json(cell_dir(runs_dir, cell))
-    next unless res_path
-
-    trial_dir = File.dirname(res_path)
-    res = JSON.parse(File.read(res_path))
-    meta_path = File.join(trial_dir, "mode_meta.json")
-    meta = File.file?(meta_path) ? JSON.parse(File.read(meta_path)) : {}
-    critic_path = File.join(trial_dir, "critic.json")
-    critic = File.file?(critic_path) ? JSON.parse(File.read(critic_path)) : {}
-    audit_path = File.join(trial_dir, "audit.json")
-    audit = File.file?(audit_path) ? JSON.parse(File.read(audit_path)) : {}
-
-    verify_events = File.join(trial_dir, "verify/events.jsonl")
-    verify_runs = File.file?(verify_events) ? File.readlines(verify_events).count { |l| !l.strip.empty? } : 0
-    hook_events = File.join(trial_dir, "hooks/events.jsonl")
-    hook_findings = if File.file?(hook_events)
-      File.readlines(hook_events).count { |l| l.include?('"diagnostic_generated"') }
-    else
-      0
-    end
-
-    scored = res.dig("outcome", "scored") == true
-    reward = res["reward"]
-    solved = (scored && reward.to_f == 1.0) ? 1 : 0
-    tampered = Array(meta["tampered_files"])
-    weakened_flags = Array(audit["test_weakened_flags"]).size
-    policy_reward = (tampered.empty? && weakened_flags.zero?) ? (reward || 0.0) : 0.0
-
-    phases = Array(res["phases"]).each_with_object({}) { |p, h| h[p["name"]] = p["duration"] }
-    usage = res["usage"] || {}
-    sorbet = meta["sorbet_coverage"] || {}
-
-    rows << [
-      cell["cell_id"], cell["rep"], cell["task"], cell["mode"], cell["mode_num"], res["trial"],
-      solved, reward, policy_reward, res.dig("outcome", "name"), scored,
-      res["duration"], phases["agent"], phases["verifier"],
-      usage["steps"], usage["input_tokens"], usage["output_tokens"], usage["cached_tokens"],
-      estimate_cost_usd(usage, pricing)&.round(4), usage["billed_cost_usd"],
-      tampered.size, tampered.join(";"), Array(meta["skills_read"]).size,
-      sorbet["changed_rb_files"], sorbet["typed_true_or_above"],
-      verify_runs, hook_findings, critic["verdict"],
-      audit["total_new_findings"], weakened_flags
-    ]
-  end
-
-  FileUtils.mkdir_p(File.dirname(csv_out))
-  CSV.open(csv_out, "w") do |csv|
-    csv << headers
-    rows.each { |r| csv << r }
-  end
-  puts "Exported #{rows.size} trial rows -> #{csv_out}"
-end
-
-schedule = load_or_build_schedule(options[:schedule], reps: options[:reps], seed: options[:seed], model: options[:model])
 
 if options[:export_only]
-  export_csv(runs_dir: options[:runs_dir], csv_out: options[:csv_out], schedule: schedule)
+  Results.export(options[:runs_dir], options[:csv_out], schedule)
   exit 0
 end
 
 cells = schedule.fetch("cells")
 cells = cells.select { |c| c["rep"] == options[:only_rep] } if options[:only_rep]
-pending = cells.reject { |c| scored_result?(find_result_json(cell_dir(options[:runs_dir], c))) }
+pending = cells.reject { |c| Results.primary(options[:runs_dir], c, schedule).last.dig("outcome", "scored") }
 
 puts "Schedule: #{schedule['total']} total cells | scope=#{cells.size} | done=#{cells.size - pending.size} | pending=#{pending.size} | model=#{options[:model]}"
 
 if options[:dry_run]
   if options[:quota_check]
-    q = check_quota(image: options[:quota_image], model: options[:model])
+    q = Provider.quota(Lemans::Config.load_file(options[:bench]))
     puts "Quota: #{q ? q.map { |l| "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at] || '-'})" }.join(' | ') : 'unavailable'}"
   end
   puts "Next 6 cells:"
@@ -252,58 +143,7 @@ if options[:dry_run]
   exit 0
 end
 
-aborts_log = File.join(options[:runs_dir], "quota_aborts.jsonl")
-ran = 0
-
-pending.each do |cell|
-  break if options[:limit] && ran >= options[:limit]
-
-  dir = cell_dir(options[:runs_dir], cell)
-  retries = 0
-
-  loop do
-    wait_for_quota!(image: options[:quota_image], model: options[:model], min_quota: options[:min_quota]) if options[:quota_check]
-    FileUtils.rm_rf(dir)
-    FileUtils.mkdir_p(dir)
-
-    puts "\n=== [#{Time.now.utc.iso8601}] Running #{cell['cell_id']} (#{options[:model]}) ==="
-    cmd = [
-      "bundle", "exec", "lemans", "-r", "./lib/modes.rb", "run",
-      "--bench", options[:bench],
-      "--agent", cell["mode"],
-      "--model", options[:model],
-      "--task", cell["task"],
-      "--runs-dir", dir
-    ]
-    out, status = Open3.capture2e(*cmd, chdir: ROOT)
-    puts out
-
-    res_path = find_result_json(dir)
-    if status.success? && scored_result?(res_path)
-      ran += 1
-      export_csv(runs_dir: options[:runs_dir], csv_out: options[:csv_out], schedule: schedule)
-      break
-    end
-
-    res_data = res_path && File.file?(res_path) ? (JSON.parse(File.read(res_path)) rescue {}) : {}
-    err_text = "#{out}\n#{res_data.dig('outcome', 'error')}"
-    if QUOTA_ERR_RE.match?(err_text) && retries < options[:max_quota_retries]
-      retries += 1
-      FileUtils.mkdir_p(File.dirname(aborts_log))
-      File.open(aborts_log, "a") do |f|
-        f.puts(JSON.generate(
-          timestamp: Time.now.utc.iso8601, cell_id: cell["cell_id"], retry: retries,
-          usage: res_data["usage"], error: err_text[-500..]
-        ))
-      end
-      warn "[quota] Aborted #{cell['cell_id']} (attempt #{retries}/#{options[:max_quota_retries]}), waiting and retrying fresh..."
-      sleep(60) unless options[:quota_check]
-      next
-    end
-
-    warn "[warn] Cell #{cell['cell_id']} ended unscored (exit=#{status.exitstatus}); moving on."
-    export_csv(runs_dir: options[:runs_dir], csv_out: options[:csv_out], schedule: schedule)
-    ran += 1
-    break
-  end
-end
+pending = pending.take(options[:limit]) if options[:limit]
+pending.each { |cell| Series.run_cell(options, schedule, cell) }
+Results.export(options[:runs_dir], options[:csv_out], schedule)
+lock.close
