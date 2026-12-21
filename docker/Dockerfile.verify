@@ -88,9 +88,12 @@ RUN set -eu; \
     if [ "${SORBET_INCLUDE_SAAS}" != "true" ]; then \
       echo '--ignore=saas/' >> /app/sorbet/config; \
     fi; \
+    if [ "${SORBET_INCLUDE_SAAS}" = "true" ]; then \
+      RAILS_ENV=test bundle exec rails db:test:prepare; \
+    fi; \
     bundle exec tapioca gem --workers 2 --environment production \
       --postrequire /opt/verify/checks/tapioca_postrequire.rb \
-      --exclude archspec herb rubocop rubocop-rails rubocop-ast rubocop-rails-omakase database_consistency brakeman tapioca sorbet sorbet-static sorbet-runtime sorbet-static-and-runtime spoom rbi rubydex; \
+      --exclude fizzy-saas archspec herb rubocop rubocop-rails rubocop-ast rubocop-rails-omakase database_consistency brakeman tapioca sorbet sorbet-static sorbet-runtime sorbet-static-and-runtime spoom rbi rubydex; \
     bundle exec tapioca dsl --workers 2 --environment test; \
     mkdir -p /app/sorbet/rbi/shims; \
     cp /opt/verify/checks/fizzy_shims.rbi /app/sorbet/rbi/shims/fizzy.rbi; \
@@ -101,6 +104,14 @@ RUN set -eu; \
       echo "ERROR: srb tc failed to catch planted type error"; exit 1; \
     fi; \
     rm -f /app/app/models/_sorbet_smoke.rb; \
+    if [ "${SORBET_INCLUDE_SAAS}" = "true" ]; then \
+      printf '# typed: true\nclass _SorbetSaasSmoke; def f; 1 + "bad"; end; end\n' > /app/saas/app/models/_sorbet_saas_smoke.rb; \
+      if bundle exec srb tc >/dev/null 2>&1; then \
+        rm -f /app/saas/app/models/_sorbet_saas_smoke.rb; \
+        echo "ERROR: srb tc failed to catch planted type error inside saas/"; exit 1; \
+      fi; \
+      rm -f /app/saas/app/models/_sorbet_saas_smoke.rb; \
+    fi; \
     mv /app/sorbet /opt/verify/sorbet-base/sorbet; \
-    rm -rf /app/tmp /app/log/*.log /app/storage/production*.sqlite3*; \
+    rm -rf /app/tmp /app/log/*.log /app/storage/*.sqlite3*; \
     git status --porcelain | grep -q . && { echo "ERROR: /app is dirty after verify layer build"; git status --short; exit 1; } || true

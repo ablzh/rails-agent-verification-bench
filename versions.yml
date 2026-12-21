@@ -13,6 +13,12 @@ benchmark:
 
 runtime:
   ruby: "3.4.8"
+  agy_cli: "1.6.1"
+  model: "gemini-helium-xhigh"
+  model_pricing_per_1m_usd:
+    input: 1.50
+    output: 7.50
+    cached: 0.075
   trial_timeout_minutes: 90
   mode6_handoff_minutes: 75
   hook_timeout_seconds: 60

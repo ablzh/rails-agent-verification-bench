@@ -38,7 +38,23 @@ class StoredReader; end
 class InflatingReader; end
 class SORD_ERROR_ZlibDeflater; end
 
-module Sentry; end
+module Sentry
+  module Rails
+    module ActionCableExtensions
+      module Connection; end
+    end
+  end
+end
+
+module Yabeda
+  class TestAdapter; end
+end
+
+module Queenbee
+  module Testing
+    module Client; end
+  end
+end
 
 module Stripe
   class Subscription; end

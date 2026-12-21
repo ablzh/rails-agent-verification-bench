@@ -110,7 +110,7 @@ task_entries.each do |entry|
     FileUtils.mkdir_p(dest)
     %w[RATIONALE.md environment.patch solution.patch verification_test.rb].each do |file|
       file_src = File.join(src, file)
-      FileUtils.ln_s(file_src, File.join(dest, file)) if File.exist?(file_src)
+      FileUtils.cp(file_src, File.join(dest, file)) if File.exist?(file_src)
     end
     instruction = File.read(File.join(src, "instruction.md"))
     patched = instruction.sub(/^name:\s*#{Regexp.escape(id)}\s*$/, "name: #{id}\nenvironment: fizzy_billing")

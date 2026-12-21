@@ -64,7 +64,7 @@ begin
   target = nil
 
   case name
-  when "write_file", "edit_file"
+  when "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"
     target = extract_path(args)
     if target && protected_match(target)
       denied_reason = "Blocked by file policy: edits to protected verification/config path (#{target}) are forbidden."
