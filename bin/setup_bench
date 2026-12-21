@@ -1,124 +1,91 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Generates a local gitignored lemans v2 bench directory (`work/bench`) wired to
-# the 20 Stage 2 Fizzy tasks from an existing `rails/ai-evals` checkout and our
-# verification Docker images (without vendoring benchmark assets into git).
-#
-# Usage:
-#   ruby bin/setup_bench --ai-evals ../ai-evals \
-#     [--base-image fizzy-verify-base:8112b3d] \
-#     [--billing-image fizzy-verify-billing:8112b3d] \
-#     [--network allowlist|public]
-
+require "bundler/setup"
+require "lemans"
 require "fileutils"
+require "json"
+require "open3"
 require "optparse"
+require "tmpdir"
 require "yaml"
 
-ROOT = File.expand_path("..", __dir__)
-OUT_DIR = File.join(ROOT, "work/bench")
-
-options = {
-  ai_evals: File.expand_path("../ai-evals", ROOT),
-  base_image: "fizzy-verify-base:8112b3d",
-  billing_image: "fizzy-verify-billing:8112b3d",
-  network: "public"
-}
-
+root = File.expand_path("..", __dir__)
+version = YAML.safe_load_file(File.join(root, "versions.yml"))
+source = File.expand_path("../ai-evals", root)
+dest = File.join(root, "work/bench-ready")
+images = { "fizzy" => "fizzy-stage2-base:v2", "fizzy_billing" => "fizzy-stage2-billing:v2" }
 OptionParser.new do |o|
-  o.banner = "Usage: ruby bin/setup_bench [options]"
-  o.on("--ai-evals PATH", "Path to rails/ai-evals checkout (default: ../ai-evals)") { |v| options[:ai_evals] = File.expand_path(v) }
-  o.on("--base-image IMAGE", "Docker image for 19 standard Fizzy tasks") { |v| options[:base_image] = v }
-  o.on("--billing-image IMAGE", "Docker image for ft-saas-billing") { |v| options[:billing_image] = v }
-  o.on("--network MODE", "Agent network mode: public or allowlist (default: public)") { |v| options[:network] = v }
+  o.on("--out PATH") { |v| dest = File.expand_path(v) }
+  o.on("--ai-evals PATH") { |v| source = File.expand_path(v) }
+  o.on("--base-image IMAGE") { |v| images["fizzy"] = v }
+  o.on("--billing-image IMAGE") { |v| images["fizzy_billing"] = v }
+  o.on("--network MODE", %w[allowlist]) { |_| } # Never permit silent fallback to public.
 end.parse!
-
-tasks_src = File.join(options[:ai_evals], "tasks")
-abort "ai-evals tasks directory not found at #{tasks_src}" unless File.directory?(tasks_src)
-
-strata = YAML.safe_load_file(File.join(ROOT, "modes/strata.yml")).fetch("strata")
-task_entries = strata.values.flat_map { |s| s.fetch("tasks") }
-
-FileUtils.rm_rf(OUT_DIR)
-FileUtils.mkdir_p(File.join(OUT_DIR, "tasks"))
-
-net_yaml = if options[:network] == "allowlist"
-  [
-    "    network:",
-    "      mode: allowlist",
-    "      hosts:",
-    "        - generativelanguage.googleapis.com",
-    "        - daily-cloudcode-pa.sandbox.googleapis.com",
-    "        - cloudcode-pa.googleapis.com",
-    "        - oauth2.googleapis.com"
-  ].join("\n")
-else
-  [
-    "    network:",
-    "      mode: public"
-  ].join("\n")
+abort "Use a new --out path. Existing benches are immutable." if File.exist?(dest)
+sha, status = Open3.capture2("git", "-C", source, "rev-parse", "HEAD")
+abort "Wrong ai-evals revision" unless status.success? && sha.strip == version.dig("benchmark", "ai_evals_commit")
+changes, status = Open3.capture2("git", "-C", source, "status", "--porcelain", "--", "bench.yml", "tasks/ft-*")
+abort "Uncommitted changes to benchmark tasks" unless status.success? && changes.empty?
+entries = YAML.safe_load_file(File.join(root, "modes/strata.yml")).fetch("strata").values.flat_map { |s| s.fetch("tasks") }
+ids = entries.map { |e| e.fetch("id") }
+abort "Wrong task list" unless ids.size == 20 && ids.sort == Dir.children(File.join(source, "tasks")).grep(/\Aft-/).sort
+profiles = images.transform_values do |image|
+  id, ok = Open3.capture2("docker", "image", "inspect", "--format", "{{.Id}}", image)
+  abort "Missing image #{image}" unless ok.success? && id.strip.match?(/\Asha256:[0-9a-f]{64}\z/)
+  { "image" => id.strip }
 end
-
-bench_yml = <<~YAML
-  version: 1
-
-  instruction_suffix: >-
-    You may consult general documentation and install dependencies.
-    Do not look up or use solutions or hints specific to this task, including upstream patches that solve it.
-    Do not ask a model or coding agent outside this harness to solve any part of the task.
-
-  environment:
-    profiles:
-      fizzy:
-        image: #{options[:base_image]}
-      fizzy_billing:
-        image: #{options[:billing_image]}
-    resources:
-      cpus: 2
-      memory: 4GB
-      storage: 8GB
-    build_timeout: 30m
-    network:
-      mode: public
-
-  agent:
-    timeout: 90m
-    step_limit: 0
-    exec_timeout: 0
-    environment:
-#{net_yaml}
-
-  verifier:
-    timeout: 10m
-    command: ruby -Itest -report-lemans /tests/verification_test.rb
-    preverify: bin/rails test
-    restore:
-      - test
-      - bin
-      - config/environments/test.rb
-YAML
-
-File.write(File.join(OUT_DIR, "bench.yml"), bench_yml)
-
-task_entries.each do |entry|
-  id = entry.fetch("id")
-  src = File.join(tasks_src, id)
-  abort "Missing task in ai-evals: #{src}" unless File.directory?(src)
-
-  dest = File.join(OUT_DIR, "tasks", id)
-  if entry["billing_image"]
-    FileUtils.mkdir_p(dest)
-    %w[RATIONALE.md environment.patch solution.patch verification_test.rb].each do |file|
-      file_src = File.join(src, file)
-      FileUtils.cp(file_src, File.join(dest, file)) if File.exist?(file_src)
+config = {
+  "version" => 1,
+  "instruction_suffix" => YAML.safe_load_file(File.join(source, "bench.yml")).fetch("instruction_suffix"),
+  "environment" => {
+    "profiles" => profiles, "resources" => { "cpus" => 2, "memory" => "4GB", "storage" => "8GB" },
+    "build_timeout" => "30m", "network" => { "mode" => "none" }
+  },
+  "agent" => {
+    "timeout" => "#{version.dig("runtime", "trial_timeout_minutes")}m", "step_limit" => 0, "exec_timeout" => 0,
+    "environment" => { "network" => { "mode" => "allowlist", "hosts" => version.fetch("model_hosts") } }
+  },
+  "verifier" => { "timeout" => "10m", "restore" => ["bin"], "command" => "ruby /tests/grade.rb",
+                  "environment" => { "network" => { "mode" => "none" } } }
+}
+FileUtils.mkdir_p(File.dirname(dest))
+tmp = Dir.mktmpdir("build-bench-", File.dirname(dest))
+begin
+  File.write(File.join(tmp, "bench.yml"), YAML.dump(config))
+  entries.each do |entry|
+    id = entry.fetch("id")
+    dir = File.join(tmp, "tasks", id)
+    FileUtils.mkdir_p(dir)
+    %w[instruction.md verification_test.rb solution.patch environment.patch].each do |name|
+      path = File.join(source, "tasks", id, name)
+      next if name == "environment.patch" && !File.exist?(path)
+      FileUtils.cp(path, dir)
     end
-    instruction = File.read(File.join(src, "instruction.md"))
-    patched = instruction.sub(/^name:\s*#{Regexp.escape(id)}\s*$/, "name: #{id}\nenvironment: fizzy_billing")
-    File.write(File.join(dest, "instruction.md"), patched)
-  else
-    FileUtils.ln_s(src, dest)
+    path = File.join(dir, "instruction.md")
+    # Change only the metadata. The ticket body stays byte-identical.
+    _, header, body = File.read(path).split(/^---\n/, 3)
+    data = YAML.safe_load(header)
+    data["environment"] = "fizzy_billing" if entry["billing_image"]
+    commands = Array(data["setup"]).map do |c|
+      c == "gem install rails-i18n -v 8.1.0" ? "gem list -i rails-i18n -v 8.1.0" : c
+    end
+    data["setup"] = commands | ["bin/rails db:test:prepare"]
+    File.write(path, "---\n#{header.lines.grep(/^# BENCHMARK/).join}#{YAML.dump(data).delete_prefix("---\n")}---\n#{body}")
   end
+  bench = Lemans::Config.load_file(tmp)
+  schemas = bench.tasks.to_h do |task|
+    scanner = Lemans::Trial::Verifier::TestScanner.for(task)
+    raise "No tests for #{task.name}" if !scanner || scanner.tests.empty?
+    [Digest::SHA256.file(task.dir.join("verification_test.rb")).hexdigest,
+     { tests: scanner.tests.sort, base_reward: scanner.base_reward, points: scanner.points }]
+  end
+  raise "Incomplete bench" unless schemas.size == 20 && bench.agent.environment.network.allowlist?
+  FileUtils.mkdir_p(File.join(tmp, "verification"))
+  FileUtils.cp(File.join(root, "lib/grade.rb"), File.join(tmp, "verification"))
+  File.write(File.join(tmp, "verification/schemas.json"), JSON.generate(schemas))
+  File.rename(tmp, dest)
+  puts "Prepared #{ids.size} tasks under #{dest} with immutable images #{profiles.inspect}"
+ensure
+  FileUtils.remove_entry(tmp) if File.directory?(tmp)
 end
-
-puts "Generated #{OUT_DIR} with #{task_entries.size} Stage 2 Fizzy tasks."
-puts "Verify with: bundle exec lemans tasks --bench work/bench"

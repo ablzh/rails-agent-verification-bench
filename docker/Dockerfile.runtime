@@ -1,0 +1,23 @@
+# Offline execution layer over a verified dependency image. No task files enter it.
+ARG VERIFY_IMAGE
+FROM ${VERIFY_IMAGE}
+ARG AGY_SHA256
+ARG AGY_VERSION=1.6.1
+RUN set -eu; \
+    test "$(agy --version)" = "$AGY_VERSION"; \
+    echo "$AGY_SHA256  /usr/local/bin/agy" | sha256sum -c -; \
+    install -m755 "$(readlink -f /usr/local/bin/agy)" /usr/local/bin/agy.pinned; \
+    mv -f /usr/local/bin/agy.pinned /usr/local/bin/agy; \
+    useradd --uid 10001 -m --shell /bin/bash solver; \
+    chmod 700 /opt/verify; \
+    rm -rf /opt/verify/baselines /opt/verify/sorbet-base/sorbet/rbi/dsl; \
+    git config --system --add safe.directory /app; \
+    if [ "$SAAS" = false ]; then gem install --no-document rails-i18n -v 8.1.0; fi
+COPY docker/Gemfile.verify /opt/verify/Gemfile
+RUN set -eu; \
+    BUNDLE_GEMFILE=/opt/verify/Gemfile bundle check; \
+    if [ "$SAAS" = 1 ]; then \
+      BUNDLE_GEMFILE=/opt/verify/Gemfile bundle exec ruby -rbundler -e 'abort unless Bundler.load.specs.map(&:name).include?("fizzy-saas")'; \
+    fi; \
+    test -z "$(git status --porcelain)"; \
+    setpriv --reuid=solver --regid=solver --init-groups env HOME=/home/solver agy --version

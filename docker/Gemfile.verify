@@ -29,7 +29,7 @@ transform_gemfile = lambda do |path|
   end.join
 end
 
-base_gemfile = File.expand_path(ENV.fetch("BASE_GEMFILE", "Gemfile"), "/app")
+base_gemfile = File.expand_path(ENV.fetch("BASE_GEMFILE") { ENV.fetch("VERIFY_BASE_GEMFILE", "Gemfile") }, "/app")
 instance_eval(transform_gemfile.call(base_gemfile), base_gemfile)
 
 gem "database_consistency", "3.1.2", require: false

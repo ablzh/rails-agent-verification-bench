@@ -3,7 +3,7 @@
 # Parameterized verification layer built on top of either the standard Fizzy
 # base image (19 tasks) or the ft-saas-billing image (SAAS=1, Gemfile.saas).
 #
-# All verification gems, configs, frozen baselines, Tapioca RBIs, and hook
+# All verification gems, configs, gem RBIs, and hook
 # scripts live outside /app (under /opt/verify) so /app stays identical to the
 # upstream baseline for clean lemans patch sealing and isolated grading.
 
@@ -13,6 +13,8 @@ FROM ${BASE_IMAGE}
 ARG BASE_GEMFILE=Gemfile
 ARG SORBET_INCLUDE_SAAS=false
 ARG INSTALL_AGY=true
+ARG AGY_VERSION=1.6.1
+ARG AGY_SHA256=c32b066ef5848426612943928e3c75d1fff754600c35257762bde95b56461110
 
 ENV VERIFY_ROOT=/opt/verify \
     VERIFY_BASE_GEMFILE=${BASE_GEMFILE} \
@@ -24,6 +26,7 @@ RUN if [ "$INSTALL_AGY" = "true" ] && ! command -v agy >/dev/null 2>&1; then \
       curl -fsSL https://antigravity.google/cli/install.sh | bash; \
       [ -x /root/.local/bin/agy ] && ln -sf /root/.local/bin/agy /usr/local/bin/agy; \
     fi
+RUN test "$(agy --version)" = "$AGY_VERSION" && echo "$AGY_SHA256  /usr/local/bin/agy" | sha256sum -c -
 
 # Install pinned verification gems directly (seconds, no re-cloning Rails git repos).
 RUN gem install --no-document \
@@ -47,23 +50,8 @@ RUN chmod +x /opt/verify/checks/bin_verify /opt/verify/hooks/*.rb
 RUN BASE_GEMFILE=${BASE_GEMFILE} BUNDLE_GEMFILE=/opt/verify/Gemfile \
       bundle install --local --quiet
 
-# Generate frozen baseline todo files for database_consistency, RuboCop-Rails, and ArchSpec.
-RUN set -eu; \
-    cd /app; \
-    export BASE_GEMFILE=${BASE_GEMFILE}; \
-    export BUNDLE_GEMFILE=/opt/verify/Gemfile; \
-    export RAILS_ENV=test; \
-    bundle exec database_consistency --generate-todo -c /opt/verify/checks/database_consistency.yml; \
-    mv /app/.database_consistency.todo.yml /opt/verify/baselines/.database_consistency.todo.yml; \
-    grep -vE '^(inherit_from:|  - /opt/verify/baselines/)' /opt/verify/checks/rubocop_behavioral.yml > /tmp/rubocop_gen.yml; \
-    bundle exec rubocop --cache false --config /tmp/rubocop_gen.yml \
-      --auto-gen-config --no-exclude-limit --auto-gen-only-exclude --no-auto-gen-timestamp >/dev/null; \
-    ruby -ryaml -e 'y = YAML.load_file("/app/.rubocop_todo.yml"); y.each_value { |v| v["Exclude"] = v["Exclude"].map { |p| File.expand_path(p, "/app") } if v.is_a?(Hash) && v["Exclude"].is_a?(Array) }; File.write("/opt/verify/baselines/.rubocop_behavioral_todo.yml", YAML.dump(y))'; \
-    rm -f /app/.rubocop_todo.yml /tmp/rubocop_gen.yml; \
-    bundle exec archspec check --config /opt/verify/checks/archspec.rb --update-todo; \
-    VERIFY_MODE=batch VERIFY_SNAPSHOT_DIR=/tmp/verify-smoke ruby /opt/verify/checks/bin_verify; \
-    rm -rf /tmp/verify-smoke /app/tmp /app/log/*.log
-
+# Only gem RBIs and shims may be reused between seeds. The DSL files
+# generated in this build step are for the local smoke test only.
 # Pre-generate Sorbet config and Tapioca RBIs outside /app, verify srb tc passes
 # cleanly (0 errors) on baseline AND catches a planted error in a typed file,
 # then confirm /app stays completely clean.
@@ -98,20 +86,21 @@ RUN set -eu; \
     mkdir -p /app/sorbet/rbi/shims; \
     cp /opt/verify/checks/fizzy_shims.rbi /app/sorbet/rbi/shims/fizzy.rbi; \
     bundle exec srb tc; \
-    printf '# typed: true\nclass _SorbetSmoke; def f; 1 + "bad"; end; end\n' > /app/app/models/_sorbet_smoke.rb; \
-    if bundle exec srb tc >/dev/null 2>&1; then \
+    printf '# typed: true\nclass SorbetSmoke; def f; 1 + "bad"; end; end\n' > /app/app/models/_sorbet_smoke.rb; \
+    if bundle exec srb tc >/tmp/probe 2>&1 || ! grep -E "_sorbet(_saas)?_smoke.rb:2:.*srb.help/7002" /tmp/probe; then \
       rm -f /app/app/models/_sorbet_smoke.rb; \
       echo "ERROR: srb tc failed to catch planted type error"; exit 1; \
     fi; \
     rm -f /app/app/models/_sorbet_smoke.rb; \
     if [ "${SORBET_INCLUDE_SAAS}" = "true" ]; then \
-      printf '# typed: true\nclass _SorbetSaasSmoke; def f; 1 + "bad"; end; end\n' > /app/saas/app/models/_sorbet_saas_smoke.rb; \
-      if bundle exec srb tc >/dev/null 2>&1; then \
+      printf '# typed: true\nclass SorbetSaasSmoke; def f; 1 + "bad"; end; end\n' > /app/saas/app/models/_sorbet_saas_smoke.rb; \
+      if bundle exec srb tc >/tmp/probe 2>&1 || ! grep -E "_sorbet(_saas)?_smoke.rb:2:.*srb.help/7002" /tmp/probe; then \
         rm -f /app/saas/app/models/_sorbet_saas_smoke.rb; \
         echo "ERROR: srb tc failed to catch planted type error inside saas/"; exit 1; \
       fi; \
       rm -f /app/saas/app/models/_sorbet_saas_smoke.rb; \
     fi; \
+    rm -rf /app/sorbet/rbi/dsl /tmp/probe; \
     mv /app/sorbet /opt/verify/sorbet-base/sorbet; \
     rm -rf /app/tmp /app/log/*.log /app/storage/*.sqlite3*; \
     git status --porcelain | grep -q . && { echo "ERROR: /app is dirty after verify layer build"; git status --short; exit 1; } || true

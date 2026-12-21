@@ -1,0 +1,8 @@
+**
+!docker/
+!docker/**
+!modes/
+!modes/checks/
+!modes/checks/**
+!modes/hooks/
+!modes/hooks/**

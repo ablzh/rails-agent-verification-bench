@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require_relative "../lib/sandbox"
+require "digest"
+
+STDOUT.sync = true
+path = ENV.fetch("BENCH", "work/bench-ready")
+out = ARGV.fetch(0)
+abort "Use a new calibration directory" if File.exist?(out)
+FileUtils.mkdir_p(out)
+summary = []
+File.write(File.join(out, "runtime.json"), JSON.pretty_generate(
+  sandbox: Digest::SHA256.file(File.expand_path("../lib/sandbox.rb", __dir__)).hexdigest,
+  grade: Digest::SHA256.file(File.join(path, "verification/grade.rb")).hexdigest, concurrency: 1))
+
+%w[nop oracle].each do |name|
+  config = Lemans::Config.load_file(path)
+  config.load_options(agent: name, model: "none", concurrency: 1)
+  config.agent.environment.network = Lemans::Config::NetworkPolicy.new("none") # no model
+  tasks = config.tasks
+  tasks = tasks.select { |t| ARGV.drop(1).include?(t.name) } if ARGV.length > 1
+  abort "Wrong scope" if tasks.empty? || (ARGV.one? && tasks.size != 20)
+  store = Lemans::Stores::FS.new(File.join(out, name))
+  runner = Lemans::Runner.new(config, tasks, store: store)
+  status = runner.run
+  abort "Interrupted" if status.interrupted
+  results = store.fetch
+  tasks.each do |task|
+    rows = results.select { |r| r.task == task.name }
+    r = rows.first
+    evidence = JSON.parse((store.read_artifact(r, "evidence.json") if r) || "{}")
+    count = Lemans::Trial::Verifier::TestScanner.for(task).tests.size
+    ok = rows.one? && r.status == :completed && r.reward == (name == "nop" ? 0.0 : 1.0) &&
+         r.task_digest == task.digest && r.profile_digest == config.digest && !evidence.key?("error") &&
+         (evidence["visible_exit"] == 1 ? name == "nop" : evidence["visible_exit"] == 0 && evidence["checks"] == count)
+    if name == "oracle" && ok
+      checks = JSON.parse(store.read_artifact(r, "checks.json")).fetch("checks")
+      ok = checks.keys.sort == Lemans::Trial::Verifier::TestScanner.for(task).tests.sort && checks.values.all?("pass")
+    end
+    puts "#{name} #{task.name} #{ok ? "PASS" : "FAIL"} reward=#{r&.reward} #{evidence.inspect}"
+    summary << { task: task.name, agent: name, trial: r&.id, valid: !!ok, reward: r&.reward, evidence: evidence,
+                 profile_digest: r&.profile_digest, task_digest: r&.task_digest }
+  end
+  File.write(File.join(out, "summary.json"), JSON.pretty_generate(summary))
+end
+abort "Invalid calibration" unless summary.all? { |row| row[:valid] }
+puts "Calibration OK: #{summary.size} verified trials"
