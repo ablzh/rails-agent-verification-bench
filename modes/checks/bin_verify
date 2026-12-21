@@ -29,15 +29,15 @@ def commands_for_mode(mode, argv)
   when "sorbet"
     cmds = []
     if argv.include?("--update-rbi")
-      cmds << ["tapioca_dsl", OVERRIDES["tapioca_dsl"] || "#{BUNDLE} tapioca dsl"]
+      cmds << ["tapioca_dsl", OVERRIDES["tapioca_dsl"] || "#{BUNDLE} tapioca dsl --environment test"]
     end
     cmds << ["sorbet", OVERRIDES["sorbet"] || "#{BUNDLE} srb tc"]
     cmds
   when "batch"
     [
-      ["database_consistency", OVERRIDES["database_consistency"] || "#{BUNDLE} database_consistency -c #{VERIFY_ROOT}/checks/database_consistency.yml"],
+      ["database_consistency", OVERRIDES["database_consistency"] || "RAILS_ENV=test #{BUNDLE} database_consistency -c #{VERIFY_ROOT}/checks/database_consistency.yml -c #{VERIFY_ROOT}/baselines/.database_consistency.todo.yml"],
       ["archspec", OVERRIDES["archspec"] || "#{BUNDLE} archspec check --config #{VERIFY_ROOT}/checks/archspec.rb"],
-      ["rubocop_rails", OVERRIDES["rubocop_rails"] || "#{BUNDLE} rubocop --config #{VERIFY_ROOT}/checks/rubocop_behavioral.yml --format simple"],
+      ["rubocop_rails", OVERRIDES["rubocop_rails"] || "#{BUNDLE} rubocop --cache false --config #{VERIFY_ROOT}/checks/rubocop_behavioral.yml --format simple"],
       ["brakeman", OVERRIDES["brakeman"] || "#{BUNDLE} brakeman --quiet --no-pager --exit-on-warn --exit-on-error"]
     ]
   else

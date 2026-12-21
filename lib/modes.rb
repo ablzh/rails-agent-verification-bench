@@ -339,7 +339,7 @@ module VerificationModes
     end
 
     def measure_sorbet_coverage(env, workdir)
-      out = env.exec("cd #{Shellwords.escape(workdir)} && git status --porcelain").output.to_s
+      out = env.exec("cd #{Shellwords.escape(workdir)} && git status --porcelain -uall").output.to_s
       rb_files = out.lines.filter_map do |line|
         path = line[3..]&.strip
         next unless path&.end_with?(".rb") && !path.start_with?("sorbet/")

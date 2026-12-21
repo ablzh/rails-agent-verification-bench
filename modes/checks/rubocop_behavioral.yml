@@ -5,6 +5,10 @@
 inherit_from:
   - /opt/verify/baselines/.rubocop_behavioral_todo.yml
 
+inherit_mode:
+  merge:
+    - Exclude
+
 plugins:
   - rubocop-rails
 
@@ -12,12 +16,12 @@ AllCops:
   NewCops: disable
   TargetRubyVersion: 3.4
   Exclude:
-    - "db/schema*.rb"
-    - "saas/db/saas_schema.rb"
-    - "sorbet/**/*"
-    - "vendor/**/*"
-    - "tmp/**/*"
-    - "node_modules/**/*"
+    - "/app/db/schema*.rb"
+    - "/app/saas/db/saas_schema.rb"
+    - "/app/sorbet/**/*"
+    - "/app/vendor/**/*"
+    - "/app/tmp/**/*"
+    - "/app/node_modules/**/*"
 
 Style:
   Enabled: false

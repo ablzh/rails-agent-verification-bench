@@ -41,8 +41,17 @@ def run_with_timeout(cmd, chdir:, timeout:)
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
   timed_out = false
   status = nil
+  chunks = +""
 
   loop do
+    if IO.select([out_r], nil, nil, 0.05)
+      begin
+        chunks << out_r.read_nonblock(8192)
+      rescue IO::WaitReadable, EOFError
+        nil
+      end
+    end
+
     _, status = Process.waitpid2(pid, Process::WNOHANG)
     break if status
 
@@ -56,11 +65,10 @@ def run_with_timeout(cmd, chdir:, timeout:)
       _, status = Process.waitpid2(pid)
       break
     end
-    sleep 0.05
   end
 
-  output = out_r.read
-  [output, status&.exitstatus || 124, timed_out]
+  chunks << out_r.read
+  [chunks, status&.exitstatus || 124, timed_out]
 ensure
   out_r&.close unless out_r&.closed?
 end
@@ -106,7 +114,7 @@ begin
   cmd = if CMD_OVERRIDE
     format(CMD_OVERRIDE, path: Shellwords.escape(rel_path))
   else
-    "#{BUNDLE} rubocop --config #{VERIFY_ROOT}/checks/rubocop_behavioral.yml --format simple #{Shellwords.escape(rel_path)}"
+    "#{BUNDLE} rubocop --cache false --config #{VERIFY_ROOT}/checks/rubocop_behavioral.yml --format simple #{Shellwords.escape(rel_path)}"
   end
 
   started = Process.clock_gettime(Process::CLOCK_MONOTONIC)

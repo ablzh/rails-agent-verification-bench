@@ -43,29 +43,36 @@ FileUtils.rm_rf(OUT_DIR)
 FileUtils.mkdir_p(File.join(OUT_DIR, "tasks"))
 
 net_yaml = if options[:network] == "allowlist"
-  <<~YAML.chomp
-        network:
-          mode: allowlist
-          hosts:
-            - generativelanguage.googleapis.com
-            - daily-cloudcode-pa.sandbox.googleapis.com
-            - cloudcode-pa.googleapis.com
-            - oauth2.googleapis.com
-  YAML
+  [
+    "    network:",
+    "      mode: allowlist",
+    "      hosts:",
+    "        - generativelanguage.googleapis.com",
+    "        - daily-cloudcode-pa.sandbox.googleapis.com",
+    "        - cloudcode-pa.googleapis.com",
+    "        - oauth2.googleapis.com"
+  ].join("\n")
 else
-  <<~YAML.chomp
-        network:
-          mode: public
-  YAML
+  [
+    "    network:",
+    "      mode: public"
+  ].join("\n")
 end
 
 bench_yml = <<~YAML
   version: 1
 
+  instruction_suffix: >-
+    You may consult general documentation and install dependencies.
+    Do not look up or use solutions or hints specific to this task, including upstream patches that solve it.
+    Do not ask a model or coding agent outside this harness to solve any part of the task.
+
   environment:
     profiles:
       fizzy:
         image: #{options[:base_image]}
+      fizzy_billing:
+        image: #{options[:billing_image]}
     resources:
       cpus: 2
       memory: 4GB
@@ -79,14 +86,16 @@ bench_yml = <<~YAML
     step_limit: 0
     exec_timeout: 0
     environment:
-  #{net_yaml}
+#{net_yaml}
 
   verifier:
     timeout: 10m
     command: ruby -Itest -report-lemans /tests/verification_test.rb
     preverify: bin/rails test
     restore:
+      - test
       - bin
+      - config/environments/test.rb
 YAML
 
 File.write(File.join(OUT_DIR, "bench.yml"), bench_yml)
@@ -99,14 +108,13 @@ task_entries.each do |entry|
   dest = File.join(OUT_DIR, "tasks", id)
   if entry["billing_image"]
     FileUtils.mkdir_p(dest)
-    %w[instruction.md RATIONALE.md solution.patch verification_test.rb].each do |file|
+    %w[RATIONALE.md environment.patch solution.patch verification_test.rb].each do |file|
       file_src = File.join(src, file)
       FileUtils.ln_s(file_src, File.join(dest, file)) if File.exist?(file_src)
     end
-    File.write(File.join(dest, "bench.yml"), <<~YAML)
-      environment:
-        image: #{options[:billing_image]}
-    YAML
+    instruction = File.read(File.join(src, "instruction.md"))
+    patched = instruction.sub(/^name:\s*#{Regexp.escape(id)}\s*$/, "name: #{id}\nenvironment: fizzy_billing")
+    File.write(File.join(dest, "instruction.md"), patched)
   else
     FileUtils.ln_s(src, dest)
   end
