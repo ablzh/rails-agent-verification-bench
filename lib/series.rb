@@ -66,7 +66,11 @@ module Series
     raise "Wrong network" unless net.allowlist? && net.hosts.sort == VERSIONS.fetch("model_hosts").sort
     code = files(ROOT, %w[bin/* lib/**/*.rb docker/* modes/**/* Gemfile Gemfile.lock versions.yml])
     raise "Changed frozen text" unless code.slice(*VERSIONS["frozen_digests"].keys) == VERSIONS["frozen_digests"]
-    raise "Changed grading code" unless Digest::SHA256.file(config.root.join("verification/grade.rb")).hexdigest == code["lib/grade.rb"]
+    %w[grade.rb drop_frame.rb].each do |file|
+      installed = config.root.join("verification", file)
+      raise "Changed grading code" unless installed.file? && Digest::SHA256.file(installed).hexdigest == code["lib/#{file}"]
+    end
+    schemas = JSON.parse(config.root.join("verification/schemas.json").read)
     raise "Wrong task set" unless config.tasks.size == 20 &&
       config.tasks.map(&:name).sort == VerificationModes::STRATA.values.flat_map { |s| s["tasks"].map { |x| x["id"] } }.sort
     checks = {}
@@ -77,7 +81,10 @@ module Series
         task.verifier.command == "ruby /tests/grade.rb" && task.environment_image.name.match?(/\Asha256:[0-9a-f]{64}\z/)
       path = CheckEnvironment.baseline_path(task)
       raise "Missing or stale baseline #{task.name}" unless path.file? && JSON.parse(path.read)["id"] == CheckEnvironment.input_id(task)
-      browser_tasks << task.name if task.dir.join("verification_test.rb").read.include?("application_system_test_case")
+      test_file = task.dir.join("verification_test.rb")
+      schema = schemas.fetch(Digest::SHA256.file(test_file).hexdigest)
+      raise "Wrong browser synchronization" unless schema.fetch("wait_for_drop_frame", false) == (task.name == "ft-card-drop-settled-landing")
+      browser_tasks << task.name if test_file.read.include?("application_system_test_case")
       checks[task.name] = Lemans::Trial::Verifier::TestScanner.for(task).tests.sort
     end
     gem_dir = Gem::Specification.find_by_name("lemans").gem_dir

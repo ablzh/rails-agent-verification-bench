@@ -14,8 +14,12 @@ begin
   evidence["visible_exit"] = $?.exitstatus
   raise "visible suite interrupted" unless [0, 1].include?(evidence["visible_exit"])
   exit 1 if evidence["visible_exit"] == 1
-  system("ruby", "-Itest", "-report-lemans", test_file)
+  entry = expected["wait_for_drop_frame"] ? File.join(__dir__, "drop_frame.rb") : test_file
+  system("ruby", "-Itest", "-report-lemans", entry)
   evidence["hidden_exit"] = $?.exitstatus
+  if expected["wait_for_drop_frame"] && File.file?(File.join(logs, "drop_frame_timeout"))
+    raise "Drop destination timed out"
+  end
   raise "hidden tests interrupted" unless [0, 1].include?(evidence["hidden_exit"])
   checks = JSON.parse(File.read(File.join(logs, "checks.json")))
   actual = checks.fetch("checks")

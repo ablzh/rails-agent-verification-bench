@@ -77,12 +77,13 @@ begin
   schemas = bench.tasks.to_h do |task|
     scanner = Lemans::Trial::Verifier::TestScanner.for(task)
     raise "No tests for #{task.name}" if !scanner || scanner.tests.empty?
-    [Digest::SHA256.file(task.dir.join("verification_test.rb")).hexdigest,
-     { tests: scanner.tests.sort, base_reward: scanner.base_reward, points: scanner.points }]
+    schema = { tests: scanner.tests.sort, base_reward: scanner.base_reward, points: scanner.points }
+    schema[:wait_for_drop_frame] = true if task.name == "ft-card-drop-settled-landing"
+    [Digest::SHA256.file(task.dir.join("verification_test.rb")).hexdigest, schema]
   end
   raise "Incomplete bench" unless schemas.size == 20 && bench.agent.environment.network.allowlist?
   FileUtils.mkdir_p(File.join(tmp, "verification"))
-  FileUtils.cp(File.join(root, "lib/grade.rb"), File.join(tmp, "verification"))
+  FileUtils.cp(%w[grade.rb drop_frame.rb].map { |file| File.join(root, "lib", file) }, File.join(tmp, "verification"))
   File.write(File.join(tmp, "verification/schemas.json"), JSON.generate(schemas))
   File.rename(tmp, dest)
   puts "Prepared #{ids.size} tasks under #{dest} with immutable images #{profiles.inspect}"
