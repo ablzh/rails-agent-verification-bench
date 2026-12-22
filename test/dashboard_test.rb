@@ -1,0 +1,65 @@
+# frozen_string_literal: true
+
+ENV["TERM"] = "xterm-256color"
+require "stringio"
+require_relative "../lib/dashboard"
+
+class Screen < StringIO
+  attr_accessor :size, :fault
+  def tty? = true
+  def winsize
+    raise IOError if fault
+    size
+  end
+end
+
+def sample(view)
+  view.event(:history, model: "gemini-helium-xhigh", total: 360, modes: [19, 19, 19, 18, 19, 18], confirmed: 88, pending: 24,
+             unconfirmed: 0, retries: 3, interruptions: 2, errors: 1, seconds: 112 * 810)
+  view.event(:trial, task: "ft-card-reactions", mode: 6, rep: 1, attempt: 2, action: "quota")
+  view.event(:phase, phase: "checking")
+  view.event(:quota, windows: [{ label: "5h", remaining_pct: 3, reset_at: "2026-12-23T05:00:00Z" },
+                              { label: "weekly", remaining_pct: 45, reset_at: "2026-12-26T21:00:00Z" }], measured: Time.now.to_i)
+  view.event(:phase, phase: "agent")
+  view.event(:phase, phase: "critic")
+end
+
+screen = Screen.new
+screen.size = [26, 92]
+view = Dashboard.new(enabled: true, budget: 5400, io: screen)
+sample(view)
+view.refresh
+out = screen.string.gsub(/\e\[[0-9;?]*[a-zA-Z]/, "")
+%w[RUNNING Overall Verification Current Gemini Recent 112/360 19/60 248 88 24 ft-card-reactions Critic 3%].each do |part|
+  raise "Missing #{part} in #{out}" unless out.include?(part)
+end
+raise unless screen.string.include?("\e[?25l")
+if ARGV.include?("--preview")
+  frame = screen.string.gsub(/\e\[[?\d]*[hlHKJ]/, "")
+  puts($stdout.tty? ? frame : out)
+end
+length = screen.string.size
+view.refresh
+raise "Too many renders" unless length == screen.string.size
+sleep 1.02
+screen.string = +""
+view.event(:phase, phase: "revision")
+view.refresh
+raise "Repeated static panel" if screen.string.include?("Overall Progress")
+raise "Missing observed handoff" unless screen.string.include?("Solve → Critic → Revision")
+screen.size = [11, 44]
+sleep 1.02
+screen.string = +""
+view.event(:waiting, until_at: Time.now.to_i + 120, reason: "quota")
+delay = view.refresh
+small = screen.string.gsub(/\e\[[0-9;?]*[a-zA-Z]/, "")
+raise small unless small.lines.size <= 11 && small.lines.all? { |l| l.chomp.size < 44 } &&
+  small.include?("WAITING FOR QUOTA") && delay > 29
+screen.fault = true
+view.event(:stopping)
+sleep 1.02
+view.refresh
+view.finish(:stopped)
+raise screen.string unless screen.string.include?("\e[?25h") && screen.string.include?("STOPPED SAFELY") &&
+  screen.string.include?("GRACEFUL STOP REQUESTED")
+puts "TTY, resize, rate limits, plain fallback and terminal restoration passed"
