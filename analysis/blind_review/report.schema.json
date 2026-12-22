@@ -1,0 +1,99 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "status",
+    "possible_unmasking",
+    "notes",
+    "findings"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "reviewed",
+        "insufficient_context"
+      ]
+    },
+    "possible_unmasking": {
+      "type": "boolean"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "category",
+          "severity",
+          "path",
+          "line",
+          "trigger",
+          "expected",
+          "observed",
+          "impact",
+          "verification"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "defect",
+              "risk",
+              "maintainability"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "requirements",
+              "data_integrity",
+              "authorization",
+              "concurrency",
+              "regression",
+              "test_quality",
+              "maintainability"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "verification": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
