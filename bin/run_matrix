@@ -70,6 +70,7 @@ if options[:pilot] || options[:output]
   path = options[:output]
   options.merge!(schedule: "#{path}/schedule.json", runs_dir: "#{path}/runs", csv_out: "#{path}/runs.csv", reps: 1)
 end
+abort "Main series requires the protocol model" if !options[:pilot] && options[:model] != VERSIONS.dig("runtime", "model")
 abort "Invalid quota threshold" unless options[:min_quota].between?(0, 99)
 abort "Invalid repetitions" unless options[:reps].positive?
 abort "Invalid repetition" if options[:only_rep] && !options[:only_rep].between?(1, options[:reps])
@@ -123,7 +124,8 @@ path = options[:schedule]
 design = options.slice(:reps, :seed, :model).merge(pilot: options[:pilot])
 unless options[:dry_run] || options[:export_only]
   require_relative "../lib/dashboard"
-  view = Dashboard.new(enabled: options[:main] && !options[:plain], budget: VERSIONS.dig("runtime", "trial_timeout_minutes") * 60)
+  view = Dashboard.new(enabled: !options[:plain], pilot: !!options[:pilot],
+                       budget: VERSIONS.dig("runtime", "trial_timeout_minutes") * 60)
   begin
     result = RunControl.new(path).run(view) do |run|
       require "bundler/setup"

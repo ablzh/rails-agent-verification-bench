@@ -63,3 +63,13 @@ view.finish(:stopped)
 raise screen.string unless screen.string.include?("\e[?25h") && screen.string.include?("STOPPED SAFELY") &&
   screen.string.include?("GRACEFUL STOP REQUESTED")
 puts "TTY, resize, rate limits, plain fallback and terminal restoration passed"
+
+pilot_screen = Screen.new
+pilot_screen.size = [26, 92]
+pilot = Dashboard.new(enabled: true, budget: 5400, io: pilot_screen, pilot: true)
+pilot.event(:trial, task: "ft-card-reactions", mode: 5, rep: 1, attempt: 1, action: "start")
+pilot.refresh
+raise "Pilot counts or stop command incorrect" unless %w[Technical Pilot 0/6 0/1 1/1 --schedule].all? { |s| pilot_screen.string.include?(s) }
+raise if pilot_screen.string.include?("/360")
+pilot.finish(:completed)
+puts "Pilot labels, denominators and stop hint passed"

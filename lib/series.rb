@@ -47,9 +47,20 @@ module Series
     end.to_h
   end
 
+  def validate_model!(plan)
+    return if plan["model"] == VERSIONS.dig("runtime", "model")
+    cells = plan.fetch("cells", [])
+    return if plan["model"] == "gemini-helium-low" && plan["pilot"] &&
+      plan["reps"] == 1 && plan["total"] == 6 &&
+      cells.map { |c| c["mode_num"] }.sort == (1..6).to_a &&
+      cells.all? { |c| c["task"] == plan["pilot"] && c["rep"] == 1 }
+
+    raise RunControl::Failure, "Wrong model for this schedule. Low reasoning is restricted to isolated pilots."
+  end
+
   def inputs(config, plan)
+    validate_model!(plan)
     runtime = VERSIONS.fetch("runtime")
-    raise "Wrong model" unless plan["model"] == runtime["model"]
     raise "Wrong timeout" unless config.agent.timeout == runtime["trial_timeout_minutes"] * 60
     net = config.agent.environment.network
     raise "Wrong network" unless net.allowlist? && net.hosts.sort == VERSIONS.fetch("model_hosts").sort

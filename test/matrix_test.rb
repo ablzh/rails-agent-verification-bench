@@ -89,6 +89,23 @@ end
 require "pty"
 require "io/console"
 
+# Exercise the actual foreground signal path, including a resize that returns
+# to the original dimensions before the next frame is due.
+def check_resize(reader, out)
+  small = [12, 52]
+  large = [26, 100]
+  [[small], [large], [small, large]].each do |sizes|
+    offset = out.bytesize
+    sizes.each { |size| reader.winsize = size }
+    expected = sizes.last == small ? ["M1 ", "M6 "] : ["Verification Modes", "Current Trial", "Recent Activity"]
+    loop do
+      frame = out.byteslice(offset..).b.scan(/\e\[H(.*?)\e\[J/m).flatten.last
+      break if frame && (expected + ["Overall Progress", "Gemini Quota"]).all? { |s| frame.include?(s) }
+      sleep 0.02
+    end
+  end
+end
+
 # Each command below executes the fixture in a fresh temporary checkout.
 def interrupt(at, method, tty: false, **config)
   sandbox do
@@ -115,6 +132,7 @@ def interrupt(at, method, tty: false, **config)
       else
         sleep 0.02 until out.include?(at)
       end
+      check_resize(reader, out) if tty
       if method == :stop
         stop_reader, stop_writer = IO.pipe
         stopper = spawn(RbConfig.ruby, "bin/run_matrix", "--stop", out: stop_writer, err: stop_writer)

@@ -89,5 +89,6 @@ if pilot
     failures << cell["mode"] if errors.any?
   end
   abort "Incomplete technical evidence for #{failures.join(", ")}" unless failures.empty?
-  puts "Technical block complete. No treatment effect estimated."
+  puts "Technical block complete for #{plan["model"]}. No treatment effect estimated."
+  puts "This pilot does not validate the main model." if plan["model"] != VerificationModes::RUNTIME.fetch("model")
 end

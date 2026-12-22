@@ -134,6 +134,10 @@ ruby bin/analyze --pilot work/pilot-ready/runs.csv
 ruby bin/readiness --calibration work/calibration-ready --pilot work/pilot-ready
 ```
 
+For an isolated lower-effort infrastructure test, add `--model gemini-helium-low` to **each** `bin/run_matrix --pilot` command, including dry run, resume and export. Use a separate output directory. A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `ruby bin/run_matrix --stop --schedule <pilot-dir>/schedule.json`. This exercises the control flow and evidence collection. It cannot establish timing, resource use or behavior for the fixed main model, `gemini-helium-xhigh`.
+
+Run the live dashboard directly in the terminal. On macOS, wrapping the command in `/usr/bin/script` can leave its inner terminal at the original size after resizing. This can hide unchanged rows. Scroll to the bottom to see the live frame. For a persistent text log use `--no-dashboard` with output redirection.
+
 Changes under `bin/` or `lib/` change the series identity. Preserve the earlier pilot with its original revision. Before starting v1, recheck the pinned image and CLI, the OAuth and quota preflight inside the sandbox, the Docker lifecycle and browser probes, and the existing calibration with `bin/readiness --calibration`. Repeat calibration if the calibration inputs no longer match. Use a **new** output directory for a separately authorized six-mode technical pilot and repeat the pilot session checks, audit, export, pilot analysis and readiness check above. Never relabel previous trials.
 
 The controls require 20 scored empty patches at zero and 20 full-credit reference patches with all 179 hidden checks passing. A visible failure legitimately short-circuits hidden tests. A missing verifier or incomplete inventory after a visible pass invalidates grading. The pilot has one six-mode block in an independent directory. Its scores never enter the main comparison.

@@ -15,7 +15,8 @@ class Dashboard
   ENTER = "\e[?1049h\e[?25l"
   LEAVE = "\e[0m\e[?25h\e[?1049l"
 
-  def initialize(enabled:, budget:, io: $stdout)
+  def initialize(enabled:, budget:, io: $stdout, pilot: false)
+    @pilot = pilot
     @io, @budget = io, budget
     @tty = enabled && io.tty? && ENV["TERM"] != "dumb"
     @start = clock
@@ -23,7 +24,7 @@ class Dashboard
     @activity = []
     @phase = "Checking inputs"
     @state = "RUNNING"
-    @stats = { total: 360, modes: [0] * 6, confirmed: 0, pending: 0, unconfirmed: 0,
+    @stats = { total: pilot ? 6 : 360, modes: [0] * 6, confirmed: 0, pending: 0, unconfirmed: 0,
                seconds: 0, retries: 0, interruptions: 0, errors: 0 }
   end
 
@@ -154,7 +155,7 @@ class Dashboard
 
   def trial
     return "Loading schedule" unless @trial
-    "#{@trial[:task]} · Mode #{@trial[:mode]} · Rep #{@trial[:rep]}/3 · Attempt #{@trial[:attempt]}"
+    "#{@trial[:task]} · Mode #{@trial[:mode]} · Rep #{@trial[:rep]}/#{@pilot ? 1 : 3} · Attempt #{@trial[:attempt]}"
   end
 
   def phase(now)
@@ -184,7 +185,7 @@ class Dashboard
   def frame(now, height, width)
     compact = height < 24 || width < 64
     spin = SPINNER[(now - @start).floor % SPINNER.size]
-    label = "Stage 1 · Verification Effectiveness"
+    label = @pilot ? "Stage 1 · Technical Pilot" : "Stage 1 · Verification Effectiveness"
     status = paint("#{spin} #{state}", state == "RUNNING" ? 78 : 221)
     header = width < label.size + state.size + 5 ? status : title(label.ljust(width - state.size - 2)) + status
     w = (width - 43).clamp(5, 38)
@@ -205,7 +206,13 @@ class Dashboard
     lines << trial << paint(phase(now), 221)
     lines << "#{title("Gemini Quota")}  #{@measured ? "as of #{@measured} UTC · ↻ reset UTC" : ""}"
     lines << quota
-    hint = @state == "RUNNING" ? "Ctrl+C or ruby bin/run_matrix --stop  ·  finish current trial and stop" : "Waiting for cleanup · keep this terminal open"
+    hint = if @state != "RUNNING"
+      "Waiting for cleanup · keep this terminal open"
+    elsif @pilot
+      "Ctrl+C or ruby bin/run_matrix --stop --schedule <pilot-dir>/schedule.json"
+    else
+      "Ctrl+C or ruby bin/run_matrix --stop  ·  finish current trial and stop"
+    end
     available = height - lines.size - 2
     lines << title("Recent Activity · UTC") if available.positive?
     lines.concat(@activity.last([available, 0].max))
