@@ -43,8 +43,15 @@ ruby bin/freeze_manifest --verify
 ruby test/smoke_test.rb
 ruby test/pipeline_test.rb
 ruby test/guards_test.rb
+ruby test/control_test.rb
+ruby test/dashboard_test.rb --preview
+ruby test/critic_test.rb
+ruby test/browser_evidence_test.rb
+ruby test/matrix_test.rb
 ruby bin/analyze --self-test
 ```
+
+The stage 1 controller tests run in temporary directories with simulated quota, trials and child processes. The preview uses invented progress. Neither requires a prepared bench, Docker or an account.
 
 ## Building the Docker verification layers
 
@@ -127,28 +134,59 @@ ruby bin/analyze --pilot work/pilot-ready/runs.csv
 ruby bin/readiness --calibration work/calibration-ready --pilot work/pilot-ready
 ```
 
+Changes under `bin/` or `lib/` change the series identity. Preserve the earlier pilot with its original revision. Before starting v1, recheck the pinned image and CLI, the OAuth and quota preflight inside the sandbox, the Docker lifecycle and browser probes, and the existing calibration with `bin/readiness --calibration`. Repeat calibration if the calibration inputs no longer match. Use a **new** output directory for a separately authorized six-mode technical pilot and repeat the pilot session checks, audit, export, pilot analysis and readiness check above. Never relabel previous trials.
+
 The controls require 20 scored empty patches at zero and 20 full-credit reference patches with all 179 hidden checks passing. A visible failure legitimately short-circuits hidden tests. A missing verifier or incomplete inventory after a visible pass invalidates grading. The pilot has one six-mode block in an independent directory. Its scores never enter the main comparison.
 
 The critic receives the ticket and complete proposed patch in a new sandbox. The transport uses agy's stream-JSON input, one user event per part. Each payload is at most 128,000 UTF-8 bytes. For larger reviews the same conversation receives ordered parts and is told to defer its verdict until the last one. All responses count towards the shared budget. Transcript checks require the full prompt, the requested model and zero tool calls. The initial session gets at most 75 minutes. The overall 90-minute budget includes the review and a single possible revision. Critic failures remain ungraded. Empty patches skip review. The original patch and revised patch are graded separately for the audit. The agent and reviewer have separate native usage records, and the main result includes both.
 
 ## Main study
 
-Only use the following commands for a separately authorized main study. A dry run uses no model inference. The runner requires an explicit execution selector. The offline dry run also works without subscription credentials.
+### Before the first main result
+
+Use the following procedure only after separate authorization. Start with a clean committed revision. Archive that revision privately, including this analysis plan, `docs/research-plan.md`, `bin/analyze`, the blind rubric, schema, evidence rules and seed-295 selection code. The following one-time offline commands create the initial schedule and preserve the controls without reading any trials. Keep the files under `work/` private.
 
 ```sh
 ruby bin/run_matrix --dry-run --no-quota-check
-ruby bin/run_matrix --main
+git rev-parse HEAD > work/protocol-revision.txt
+git archive --format=tar HEAD > work/protocol.tar
+ruby -r./analysis/blind_review/batch -e '
+  plan = JSON.parse(File.read("work/schedule.json"))
+  roles = BlindReview.assignment(plan, "main")
+  controls = roles.select { |_, r| r.include?("repeat") }
+  human = roles.select { |_, r| r.include?("human") }
+  abort unless controls.size == 60 && human.size == 24 && (human.keys - controls.keys).empty?
+  File.open("work/controls.json", "wx", 0600) { |f| f.write(JSON.generate(controls)) }
+'
+shasum -a 256 work/protocol.tar work/protocol-revision.txt work/controls.json > work/protocol.sha256
+```
+
+### Run, stop and resume
+
+Run `ruby bin/run_matrix --main` in an open terminal. Repeat that command to resume the same schedule. For concise English logs use `ruby bin/run_matrix --main --no-dashboard`. Redirected output, dumb terminals and rendering errors also select text logs. On macOS the foreground supervisor uses `caffeinate -i` when available. Keep the terminal open until exit.
+
+Press **Ctrl+C** once or run `ruby bin/run_matrix --stop` in a second terminal. For a custom schedule, supply the same `--schedule PATH`. A stop wakes quota waits and retry delays immediately. An in-flight preflight finishes cleanup. A reserved attempt finishes the solver, any internal critique and revision, grading, artifact writes and CSV export. A stop never schedules a retry. The caller waits for cleanup and release of the schedule lock. Only a clean exit acknowledges **STOPPED SAFELY**. A stopped run needs an explicit restart. A second invocation cannot take over the same lock.
+
+The dashboard counts unique cells with a first grade, including scored timeouts and provisional browser results. Confirmed grades follow the CSV inclusion rule. Audit pending counts Selenium cells awaiting their second grade. Unconfirmed covers disagreement or unavailable confirmation. The mean uses recorded durations of first-graded cells. Active and quota wait clocks cover this invocation, including quota retry delays in wait time. The agent clock shows elapsed shared budget, never evidence of model activity. Phase names follow observed transitions only. The panel updates at most once per second and counts down quota waits every 30 seconds. No live score or comparative performance is displayed.
+
+The schedule groups six modes within each task and repetition, shuffled with seed 295. Resume checks identity against the task files, profile, image IDs, CLI, model, harness and checker baselines. Every attempt has its own directory. `attempt.json` reserves it. After the worker returns, `saved.json` records the trial ID and SHA-256 digests of the result and any saved patch. A missing receipt, partial write, changed input, duplicate or ambiguous outcome stops execution. Preserve the whole directory and inspect it privately before recovery. Never delete or hand-edit attempts to force a retry.
+
+The agent, internal critic and revision require native subscription OAuth, the pinned CLI and [credit fallback disabled](https://antigravity.google/docs/cli/credits/) via `useG1Credits: false`. The runner removes API-key routes from the solver environment. Independently verify the account's billing settings before live use. Local flags cannot certify the provider's billing. A preflight checks both Gemini remaining percentages and reset times before each new solver attempt. The default reserve is zero. Unknown or stale data stops execution. At zero, wait for the latest exhausted window to reset plus one minute, then recheck both. An explicit mid-trial quota rejection keeps available usage and artifacts ungraded. After a one-minute delay, check quota again and retry that cell from scratch. An ambiguous throttle stops for investigation. Verifier errors retry only the same archived patch, without another solver or quota call. The shared limit is three retries per cell across restarts. Regrade token columns stay blank in the attempts CSV.
+
+### After completing the series
+
+```sh
 ruby analysis/verify_sessions.rb work/matrix-runs > work/sessions.jsonl
 ruby bin/audit work/matrix-runs
 ruby bin/run_matrix --export-only
 ruby bin/analyze work/runs.csv
 ```
 
+Reconcile all attempts and missing measurements. Preserve the bound schedule, protocol archive, all trial directories, both CSVs, session checks, audit and analysis outputs in a private checksummed archive. Store an independent copy before preparing aggregate results. The blind review and its rehearsal belong to stage 2.
+
 The authoritative session data lives in `agent.result.json` and `critic_session.json`. The solver writes the first call to `agent.log` and the revision to `revision.log`. The session verifier exports `solver.events.jsonl`, `critic.events.jsonl` and `revision.events.jsonl` where applicable. It checks every response model, conversation continuity, usage totals, event hashes and the reviewed patch.
 
-The schedule groups all six modes within each task and repetition and shuffles with seed 295. A series binds its task files, profile, image IDs, CLI, model, harness and checker baselines. Resume with the same options and inputs. Low quota pauses execution until the reported reset plus one minute. Both Gemini limits must be available. Only identified quota failures can restart inference, up to three retries. A verifier failure uses the stored patch. A scored timeout stays in the sample. Unexpected interruptions stop for investigation. Each attempt gets its own directory. The attempts CSV keeps ungraded usage separate and leaves regrade token counts blank.
-
-Run calibration, browser probes, other Docker tests and model inference sequentially. The four Selenium tasks showed intermittent failures on known reference patches. Their grades are provisional until audit. For **every** submission on those tasks, audit runs the full visible and hidden grading path once more in a fresh sandbox. An existing second measurement is retained across audit resumes. The primary analysis requires agreement on visible status, individual check results and reward. Report disagreements and missing confirmations as ungraded, keeping both observed rewards in the CSV. Do not choose the higher score or retry the solver. The two recorded grades also support a sensitivity analysis using first grades only. A technical pilot on a single task cannot measure failure rates across all tasks.
+Run calibration, browser probes, other Docker tests and model inference sequentially. The four Selenium tasks showed intermittent failures on known reference patches. Their grades are provisional until audit. For **every** submission on those tasks, audit runs the full visible and hidden grading path once more in a fresh sandbox. The audit checkpoints the measured second grade in `repeat_grade.json` with the trial ID and patch digest so a later audit failure cannot resample it. The primary analysis requires agreement on visible status, individual check results and reward. Report disagreements and missing confirmations as ungraded, keeping both observed rewards in the CSV. Do not choose the higher score or retry the solver. The two recorded grades also support a sensitivity analysis using first grades only. A technical pilot on a single task cannot measure failure rates across all tasks.
 
 The audit checks the final patch on a newly prepared task, migrates the DB, and reruns the four common checkers. For account rollout it separately runs the three upstream live-data checks. Type mode also regenerates the final DSL and reruns Sorbet. The audit replays each distinct pre-fix snapshot against visible tests, verifies its digest and looks for proof of delivery. It independently reruns the checker on each pre-fix snapshot and requires a match for every reported finding. A non-reproducible alert marks the audit incomplete. The beyond-green subset requires green visible tests beforehand and a resolved finding with a positive final score. Unknown evidence stays unknown. Prose objections require human review even when scores improve. Test weakening and suppression flags are heuristics. Policy scores depend on protected paths and recorded blocks, and stay blank without evidence. The hooks cover configured file calls and synchronous shell changes to selected Ruby files. Unobserved or asynchronous edits can escape detection.
 
