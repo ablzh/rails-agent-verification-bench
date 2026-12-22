@@ -110,6 +110,7 @@ module VerificationModes
       end
       artifacts["critic_initial.patch"] = diff
       raise "Insufficient time for review" if remaining < 60
+      VerificationModes.phase(:critic)
       critique = review_patch(task, diff, [remaining * 0.5, 300.0].min, report, artifacts)
       remaining = budget - (clock - start)
       approved = critique.strip.casecmp?("APPROVED")
@@ -131,6 +132,7 @@ module VerificationModes
       # AntigravityAgent subtracts the duration of the restored session itself.
       prior = JSON.parse(initial.raw_result)
       @override_timeout = remaining + prior.fetch("timing").fetch("executor_elapsed_seconds")
+      VerificationModes.phase(:revision)
       revised = AntigravityAgent.instance_method(:run).bind_call(self, task, env, history: initial.raw_result) do |stream|
         artifacts["revision.log"] = stream.read
       end

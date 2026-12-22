@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "run_control"
 require_relative "modes"
 require_relative "results"
 
@@ -13,6 +14,17 @@ module Series
       @ids = @previous ? @previous.fetch.map(&:id) : []
     end
 
+    # Lemans warns and continues on a missing artifact. Refuse to finalize
+    # an attempt if its archived submission could differ from what was graded.
+    def save_artifact(result, contents, path:, **)
+      digest = Digest::SHA256.hexdigest(contents) if path == "agent.patch" && contents.is_a?(String)
+      saved = super
+      @lost = true unless saved && (!digest || Digest::SHA256.file(saved).hexdigest == digest)
+      saved
+    end
+
+    def lost? = @lost
+
     def artifacts(result)
       @ids.include?(result.id) ? @previous.artifacts(result) : super
     end
@@ -24,7 +36,7 @@ module Series
 
   ROOT = VerificationModes::ROOT
   VERSIONS = YAML.safe_load_file(File.join(ROOT, "versions.yml"))
-  QUOTA = /(?:quota (?:has been )?exceeded|quota exhausted|rate.?limit|HTTP 429|RESOURCE_EXHAUSTED|too many requests|model quota)/i
+  QUOTA = /\b(?:quota (?:has been |is )?(?:exceeded|exhausted|depleted)|(?:exceeded|exhausted|reached) (?:your |the )?(?:model )?quota(?: limit)?|quota_exceeded)\b/i
   module_function
 
   def files(root, globs)
@@ -71,25 +83,12 @@ module Series
   def bind!(plan, path, config, dir)
     current = inputs(config, plan)
     if plan.key?("inputs")
-      raise "Series inputs changed, do not mix runs" unless plan["inputs"] == current
+      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless plan["inputs"] == current
     else
-      raise "Existing runs are not bound to this schedule" if File.directory?(dir) && !Dir.empty?(dir)
+      raise RunControl::Failure, "Existing runs are not bound to this schedule" if File.directory?(dir) && !Dir.empty?(dir)
       plan["inputs"] = current
       File.write("#{path}.tmp", JSON.pretty_generate(plan))
       File.rename("#{path}.tmp", path)
-    end
-  end
-
-  def wait_for_quota(config, threshold)
-    loop do
-      limits = Provider.quota(config)
-      puts "#{Time.now.utc.iso8601} #{limits.map { |l| "#{l[:label]} #{l[:remaining_pct]}%" }.join(", ")}"
-      depleted = limits.select { |l| l[:remaining_pct] <= threshold }
-      return if depleted.empty?
-      at = depleted.map { |l| Time.iso8601(l.fetch(:reset_at)) }.max + 60
-      raise "Stale quota reset" unless at > Time.now
-      puts "Paused until #{at.utc.iso8601}"
-      sleep [at - Time.now, 1].max
     end
   end
 
@@ -97,56 +96,205 @@ module Series
     return :start if attempts.zero? && result.empty?
     raise "Interrupted attempt without result" if result.empty?
     return :done if result.dig("outcome", "scored")
-    name, detail = result.fetch("outcome").values_at("name", "detail")
+    name = result.fetch("outcome").fetch("name")
     return :reverify if name == "verifier_error" && attempts <= maximum
-    return :quota if name == "agent_error" && detail.to_s.match?(QUOTA) && attempts <= maximum
-    raise "Unresolved #{name} after #{attempts} attempts. Evidence retained."
+    return :quota if quota_error?(result) && attempts <= maximum
+    label = Lemans::Result::Outcome::ALL.map(&:to_s).include?(name) ? name : "outcome"
+    raise RunControl::Failure, "Unresolved #{label} after #{attempts} attempts. Evidence retained."
   end
 
-  def run_cell(options, plan, cell)
-    root = options.fetch(:runs_dir)
-    dir = Results.cell_dir(root, cell)
-    FileUtils.mkdir_p(dir)
-    loop do
-      previous_dir, previous = Results.primary(root, cell, plan)
-      paths = Dir.glob("#{dir}/attempt-*").sort
-      if paths.any? && (!previous_dir || File.expand_path("../..", previous_dir) != paths.last)
-        raise "Interrupted or out-of-order attempt in #{dir}"
+  # Build the two CSV views once. After each attempt only this cell changes.
+  # Never pass a row, raw diagnostic, transcript or grade to the terminal.
+  class History
+    attr_reader :stats
+
+    def initialize(options, plan)
+      @root, @csv, @limit = options.values_at(:runs_dir, :csv_out, :max_quota_retries)
+      @plan = plan
+      @rows, @attempts, @last = {}, {}, {}
+      @stats = { total: plan.fetch("total"), modes: Array.new(6, 0), confirmed: 0, pending: 0, unconfirmed: 0,
+                 seconds: 0, retries: 0, interruptions: 0, errors: 0 }
+      plan.fetch("cells").each { |cell| read(cell) }
+    end
+
+    def next_attempt(cell)
+      id = cell["cell_id"]
+      dir, result = @last.fetch(id)
+      count = @attempts.fetch(id).size
+      [Series.action(result, count, @limit), count + 1, dir, result]
+    end
+
+    def read(cell)
+      @dirty = true
+      id = cell.fetch("cell_id")
+      base = Results.cell_dir(@root, cell)
+      paths = Dir.glob("#{base}/attempt-*").sort
+      records = Results.records(@root, cell, @plan)
+      prior_count = @attempts.fetch(id, []).size
+      raise unless paths.size == records.size && (!@last.key?(id) || paths.size == prior_count + 1)
+      @attempts[id] = records.each_with_index.map do |(dir, result), i|
+        path = paths[i]
+        attempt = Results.read("#{path}/attempt.json")
+        previous = i.zero? ? {} : records[i - 1].last
+        op = Series.action(previous, i, @limit)
+        raise unless op != :done && path == File.join(base, format("attempt-%03d", i + 1)) &&
+          dir == File.join(path, @plan["model"], result.fetch("trial")) &&
+          attempt["action"] == op.to_s && attempt["parent_trial"] == previous["trial"] &&
+          Results.read("#{path}/saved.json") == Series.receipt(dir, result.fetch("trial"))
+        if i >= prior_count
+          @stats[:retries] += 1 if i.positive?
+          unless result.dig("outcome", "scored")
+            key = Series.quota_error?(result) ? :interruptions : :errors
+            @stats[key] += 1
+          end
+        end
+        Results.attempt_row(cell, path, attempt["action"], result)
       end
-      op = action(previous, paths.size, options.fetch(:max_quota_retries))
-      break if op == :done
+      dir, result = @last[id] = records.last || [nil, {}]
+      row = @rows[id] = Results.row(@root, cell, @plan, [dir, result])
+      if result.dig("outcome", "scored")
+        @stats[:modes][cell.fetch("mode_num") - 1] += 1
+        @stats[:seconds] += result.fetch("duration")
+        key = row[:scored] ? :confirmed : (row[:stability] == "pending" ? :pending : :unconfirmed)
+        @stats[key] += 1
+      end
+    rescue StandardError
+      raise RunControl::Failure, "Incomplete, inconsistent or duplicate attempt for #{id}. Inspect the evidence before resuming."
+    end
+
+    def export
+      return unless @dirty
+      Results.write_csv(@root, @csv, @plan, @rows.values, @attempts)
+      @dirty = false
+    end
+  end
+
+  def receipt(dir, id)
+    receipt = { "trial" => id, "result_sha256" => Digest::SHA256.file("#{dir}/result.json").hexdigest }
+    patch = "#{dir}/agent.patch"
+    receipt["patch_sha256"] = Digest::SHA256.file(patch).hexdigest if File.file?(patch)
+    receipt
+  end
+
+  def quota_error?(result)
+    result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "detail").to_s.match?(QUOTA)
+  end
+
+  RETRY_DELAY = 60
+  RESET_GRACE = 60
+
+  def wait_for_quota(config, threshold, run)
+    until run.stopping?
+      run.event(:phase, phase: :checking)
+      limits = Provider.quota(config)
+      run.event(:quota, windows: limits, measured: Time.now.to_i)
+      depleted = limits.select { |l| l[:remaining_pct] <= threshold }
+      return true if depleted.empty?
+      at = depleted.map { |l| Time.iso8601(l.fetch(:reset_at)) }.max + RESET_GRACE
+      run.event(:waiting, until_at: at.to_i, reason: :quota)
+      return false if run.stopping?([at - Time.now, 0].max)
+    end
+    false
+  rescue StandardError
+    raise RunControl::Failure, "Gemini quota or preflight unavailable. Check both reset times, subscription and sandbox."
+  end
+
+  def run(options, plan, control)
+    begin
+      bind!(plan, options[:schedule], Lemans::Config.load_file(options[:bench]), options[:runs_dir])
+    rescue RunControl::Failure
+      raise
+    rescue StandardError
+      raise RunControl::Failure, "Cannot verify series inputs. Check bench, model, frozen files and baselines."
+    end
+    history = History.new(options, plan)
+    control.event(:history, model: plan.fetch("model"), **history.stats)
+    pending = plan.fetch("cells").reject { |cell| history.next_attempt(cell).first == :done }
+    pending.select! { |c| c["rep"] == options[:only_rep] } if options[:only_rep]
+    pending = pending.take(options[:limit]) if options[:limit]
+    pending.each do |cell|
+      break if control.stopping?
+      run_cell(options, plan, cell, history, control)
+    end
+    history.export
+  end
+
+  # Observe the pinned Lemans phase boundaries on this task alone.
+  module Phases
+    def phase_started(name, ...)
+      VerificationModes.phase(name)
+      super
+    end
+
+    def phase_finished(name, ...)
+      super.tap { VerificationModes.phase(:submission) if name == :agent }
+    end
+  end
+
+  def run_cell(options, plan, cell, history, control)
+    base = Results.cell_dir(options.fetch(:runs_dir), cell)
+    loop do
+      op, number, previous_dir, previous = history.next_attempt(cell)
+      return if op == :done || control.stopping?
+      control.event(:trial, task: cell["task"], mode: cell["mode_num"], rep: cell["rep"], attempt: number, action: op)
       config = Lemans::Config.load_file(options.fetch(:bench))
       config.load_options(agent: cell["mode"], model: plan["model"], concurrency: 1)
       task = config.tasks.find { |t| t.name == cell["task"] }
-      unless op == :reverify
-        sleep 60 if op == :quota
-        wait_for_quota(config, options.fetch(:min_quota))
+      if op == :quota
+        control.event(:waiting, until_at: Time.now.to_i + RETRY_DELAY, reason: :retry)
+        return if control.stopping?(RETRY_DELAY)
       end
-      raise "Series changed while waiting" unless inputs(config, plan) == plan.fetch("inputs")
-      path = File.join(dir, format("attempt-%03d", paths.size + 1))
-      Dir.mkdir(path, 0o700)
-      File.write("#{path}/attempt.json", JSON.pretty_generate(cell.merge("series" => plan.dig("inputs", "series"),
-        "action" => op.to_s, "started" => Time.now.utc.iso8601, "parent_trial" => previous["trial"])))
-      puts "#{Time.now.utc.iso8601} #{cell["cell_id"]} #{op} attempt #{paths.size + 1}"
-      store = AttemptStore.new(path, paths.last)
-      store.setup
-      restart = {}
-      if op == :reverify
-        prior = store.fetch.find { |r| r.id == previous.fetch("trial") }
-        raise "Missing original work" unless prior && File.file?("#{previous_dir}/agent.patch")
-        restart = { restart_from: prior, restart_mode: :reverify }
+      return unless op == :reverify || wait_for_quota(config, options.fetch(:min_quota), control)
+      return if control.stopping?
+      raise RunControl::Failure, "Series inputs changed while waiting" unless inputs(config, plan) == plan.fetch("inputs")
+      path = File.join(base, format("attempt-%03d", number))
+      reserved = control.reserve do
+        FileUtils.mkdir_p(base)
+        Dir.mkdir(path, 0o700)
+        File.write("#{path}/attempt.json", JSON.pretty_generate(cell.merge("series" => plan.dig("inputs", "series"),
+          "action" => op.to_s, "started" => Time.now.utc.iso8601, "parent_trial" => previous["trial"])))
       end
-      result = Lemans::Runner::Task.new(plan["model"], task, index: 1, store: store, **restart).run
-      if op == :reverify
-        %w[mode_meta.json critic.json critic_session.json critic_initial.patch revision.log hooks verify].each do |name|
-          from = File.join(previous_dir, name)
-          to = File.join(path, plan["model"], result.id, name)
-          FileUtils.cp_r(from, to) if File.exist?(from) && !File.exist?(to)
-        end
-        raise "Reverification changed patch" unless FileUtils.compare_file("#{previous_dir}/agent.patch", File.join(path, plan["model"], result.id, "agent.patch"))
-      end
-      puts "#{Time.now.utc.iso8601} trial=#{result.id} status=#{result.status} reward=#{result.reward.inspect}"
-      Results.export(root, options[:csv_out], plan)
+      return unless reserved
+      control.event(:phase, phase: :starting)
+      perform(plan["model"], task, path, op, previous_dir, previous, control)
+      history.read(cell)
+      history.export
+      control.event(:saved, **history.stats)
     end
+  end
+
+  def perform(model, task, path, op, previous_dir, previous, control)
+    parent = File.expand_path("../..", previous_dir) if op == :reverify
+    store = AttemptStore.new(path, parent)
+    store.setup
+    restart = {}
+    if op == :reverify
+      prior = store.fetch.find { |r| r.id == previous.fetch("trial") }
+      raise RunControl::Failure, "Missing original work" unless prior && prior.verified_step == 1 && File.file?("#{previous_dir}/agent.patch")
+      # Lemans falls back to :completed for an unscored source. Restore
+      # the original timeout on this in-memory copy for session verification.
+      if Results.read("#{previous_dir}/agent.result.json")["outcome"] == "agent_timeout"
+        prior.completed!(:agent_timeout, prior.usage)
+      end
+      restart = { restart_from: prior, restart_mode: :reverify }
+    end
+    job = Lemans::Runner::Task.new(model, task, index: 1, store: store, **restart)
+    job.result.extend(Phases)
+    Thread.current[:verification_control] = control
+    result = job.run
+    control.event(:phase, phase: :saving)
+    dir = File.join(path, model, result.id)
+    if op == :reverify
+      %w[mode_meta.json critic.json critic_session.json critic_initial.patch revision.log hooks verify].each do |name|
+        from = File.join(previous_dir, name)
+        to = File.join(dir, name)
+        FileUtils.cp_r(from, to) if File.exist?(from) && !File.exist?(to)
+      end
+      raise RunControl::Failure, "Reverification changed patch" unless FileUtils.compare_file("#{previous_dir}/agent.patch", "#{dir}/agent.patch")
+    end
+    raise RunControl::Failure, "Missing or changed artifact. Inspect the archived attempt." if store.lost?
+    File.write("#{path}/saved.json", JSON.generate(receipt(dir, result.id)))
+  ensure
+    Thread.current[:verification_control] = nil
   end
 end

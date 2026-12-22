@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+# Loaded only in a disposable copy. Stub the provider and the Lemans trial,
+# retaining the real CLI, locks, scheduler, task runner, store and CSV export.
+require "bundler/setup"
+require "tmpdir"
+raise unless File.realpath(".").start_with?(File.realpath(Dir.tmpdir) + "/") && File.file?("simulation.json")
+require_relative "../../lib/series"
+RunControl.send(:remove_const, :CAFFEINATE)
+RunControl.const_set(:CAFFEINATE, "/nonexistent")
+SIM = JSON.parse(File.read("simulation.json"))
+MODEL = VerificationModes::RUNTIME.fetch("model")
+TASKS = VerificationModes::STRATA.values.flat_map { |s| s["tasks"].map { |t| t["id"] } }
+def trace(value)
+  File.open("trace", "a") { |f| f.puts value }
+end
+
+if SIM["fast"]
+  %i[RETRY_DELAY RESET_GRACE].each do |name|
+    Series.send(:remove_const, name)
+    Series.const_set(name, 0)
+  end
+end
+
+class Stage2Sandbox
+  def start = raise("Docker is forbidden")
+end
+def Provider.auth_file = raise("Credentials are forbidden")
+def Provider.quota(*)
+  @calls = @calls.to_i + 1
+  trace("quota")
+  five, week = SIM.fetch("quota", [[1, 4]]).fetch(@calls - 1, [100, 100])
+  reset = ->(t) { (Time.now.utc + t).iso8601 }
+  parse_quota("Gemini\tFive Hour Limit Remaining\t#{five}%\t#{reset.call(2)}\nGemini\tWeekly Limit Remaining\t#{week}%\t#{reset.call(4)}")
+end
+
+FakeTask = Struct.new(:name, :config) do
+  def digest = "digest"
+  def tags = []
+  def metadata = {}
+  def multistep? = false
+  def steps = 1
+end
+Lemans::Agents.define_singleton_method(:build) { |name, **| Struct.new(:name).new(name) }
+class FakeBench
+  def agent = nil
+  attr_reader :agent_name
+  def load_options(agent:, **) = @agent_name = agent
+  def tasks = TASKS.map { |id| FakeTask.new(id, self) }
+  def models = [MODEL]
+  def digest = "profile"
+  def revision = nil
+end
+class Lemans::Config
+  def self.load_file(*) = FakeBench.new
+end
+
+def Series.inputs(_, plan)
+  { "series" => SIM.fetch("series", "fixed"), "tasks" => TASKS.to_h { |id| [id, "digest"] },
+    "profile" => "profile", "agy" => "1.6.1", "browser_tasks" => plan["cells"].map { |c| c["task"] }.uniq.first(4) }
+end
+
+class Lemans::Trial
+  def stage(label)
+    trace(label)
+    return unless SIM["hold"] == label
+    child = spawn(RbConfig.ruby, "-e", <<~'RUBY')
+      trap("INT") { exit! 2 }
+      File.write("child", Process.pid)
+      sleep 0.02 until File.exist?("release")
+    RUBY
+    raise "Lost local child" unless Process.wait2(child).last.success?
+  end
+
+  def save(name, content)
+    store.save_artifact(result, content.is_a?(String) ? content : JSON.generate(content), path: name)
+  end
+
+  def run
+    puts "SECRET RAW RESPONSE"
+    warn "SECRET CHECK OUTPUT"
+    result.started_at = Time.now.utc
+    @@index = defined?(@@index) ? @@index + 1 : 0
+    kind = SIM.fetch("outcomes", []).fetch(@@index, "completed")
+    n = agent_name[/\d/].to_i
+    if restart_from
+      raise unless restart_mode == :reverify
+      restart!
+      trace("reverify")
+    else
+      phase(:environment_setup) { trace("setup") }
+      phase(:agent) do
+        stage("solve")
+        sleep SIM.fetch("seconds", 0)
+        if n == 6
+          [:critic, :revision].each do |name|
+            VerificationModes.phase(name)
+            stage(name.to_s)
+          end
+        end
+      end
+      save("agent.patch", "private patch #{result.id}")
+      save("agent.result.json", { outcome: kind.start_with?("agent_timeout") ? "agent_timeout" : "completed", streams: [[{ event: "init" }]] })
+      save("agent.log", "private")
+      save("mode_meta.json", { models: [MODEL], cli_version: "1.6.1", task: task.name,
+        mode_number: n, mode_name: agent_name, tampered_files: [] })
+      if n == 6
+        save("critic_initial.patch", "initial")
+        save("critic_session.json", { streams: [] })
+        save("revision.log", "private")
+        save("critic.json", { status: "revision_triggered", models: [MODEL], cli_version: "1.6.1",
+          complete_prompt: true, tool_calls: 0, usage: { steps: 1 } })
+      end
+      usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
+      case kind
+      when "quota", "uncertain"
+        detail = kind == "quota" ? "model quota exceeded" : "HTTP 429 SECRET"
+        return result.failed!(:agent_error, detail, usage:)
+      when "crash"
+        exit! 9
+      end
+      result.completed!(kind.start_with?("agent_timeout") ? :agent_timeout : :completed, usage)
+    end
+    phase(:verifier) { stage("grade") }
+    return result.failed!(:verifier_error, "SECRET") if kind.end_with?("verifier_error")
+    save("evidence.json", { visible_exit: 1 })
+    result.graded!(0.0)
+  ensure
+    result.finished_at = Time.now.utc
+    trace("clean")
+  end
+end
+
+load "./bin/run_matrix"

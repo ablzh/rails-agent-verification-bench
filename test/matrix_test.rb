@@ -1,0 +1,189 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+require "open3"
+require "fileutils"
+require "json"
+require "csv"
+require "timeout"
+
+ROOT = File.expand_path("..", __dir__)
+def sandbox
+  Dir.mktmpdir("matrix") do |dir|
+    FileUtils.cp_r(%w[Gemfile Gemfile.lock bin lib modes versions.yml test].map { |p| "#{ROOT}/#{p}" }, dir)
+    Dir.chdir(dir) { yield }
+  end
+end
+
+def cli(*args, ok: true, **config)
+  File.write("simulation.json", JSON.generate(config))
+  out, status = Open3.capture2e(RbConfig.ruby, "test/support/matrix_fixture.rb", *args)
+  raise "Invalid exit #{status} #{out[0, 600]}" unless status.success? == ok
+  raise "Output leak" if out.match?(/SECRET|reward|private patch/i)
+  out
+end
+
+def records = File.readlines("trace", chomp: true)
+def rows = CSV.read("work/runs.csv", headers: true)
+def attempts = CSV.read("work/runs-attempts.csv", headers: true)
+def plan = JSON.parse(File.read("work/schedule.json"))
+
+sandbox do
+  raise unless cli("--stop").include?("No active") && !File.exist?("work")
+  text = cli("--main", "--limit", "2", "--no-dashboard", outcomes: %w[agent_timeout completed])
+  raise text unless text.include?("RUNNING") && !text.include?("\e")
+  raise unless plan["total"] == 360 && rows.size == 360 && attempts.size == 2
+  raise unless rows[0]["outcome_name"] == "agent_timeout" && rows[0]["stability"] == "pending"
+  raise unless records.count("quota") == 2 && records.count("clean") == 2
+  first = File.binread("work/schedule.json")
+  raise unless cli("--main", "--limit", "1", series: "changed", ok: false).match?(/inputs/i)
+  cli("--main", "--limit", "1")
+  raise unless File.binread("work/schedule.json") == first && records.count("solve") == 3
+  raise unless attempts["cell_id"] == plan["cells"].first(3).map { |c| c["cell_id"] }
+  puts "Synthetic start, timeout, provisional grades, input identity and resume passed"
+end
+
+sandbox do
+  cli("--main", "--limit", "1", fast: true, outcomes: %w[quota verifier_error completed])
+  raise unless attempts["action"] == %w[start quota reverify]
+  raise unless attempts["input_tokens"] == ["100", "100", nil] && rows[0]["reward"].nil?
+  raise unless records.count("quota") == 2 && records.count("setup") == 2 && records.count("grade") == 2
+  patches = Dir["work/**/agent.patch"].sort.map { |p| File.read(p) }
+  raise unless patches[0] != patches[1] && patches[1] == patches[2]
+  raise unless records.count("clean") == 3 && attempts["trial"].uniq.size == 3
+  before = Dir["work/*.csv"].to_h { |f| [f, File.binread(f)] }
+  cli("--export-only")
+  raise "Cached export differed" unless before.size == 2 && before.all? { |f, bytes| File.binread(f) == bytes }
+  cli("--main", "--limit", "1", outcomes: ["uncertain"], ok: false)
+  raise unless records.count("solve") == 3 && attempts.size == 4
+  puts "Quota retries, interruption usage, unchanged regrade patch and ambiguous failures passed"
+end
+
+sandbox do
+  out = cli("--main", "--limit", "1", fast: true, outcomes: ["quota"] * 5, ok: false)
+  raise out unless out.include?("after 4 attempts") && attempts.size == 4
+  cli("--main", "--limit", "1", ok: false)
+  raise unless records.count("solve") == 4
+  puts "Persistent retry limit passed"
+end
+
+sandbox do
+  cli("--main", "--limit", "1", quota: [["N/A", 98]], ok: false)
+  raise if records.include?("solve")
+  start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  cli("--main", "--limit", "1", fast: true, quota: [[0, 0], [0, 1], [1, 1]])
+  elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+  raise unless elapsed >= 4.5 && records.count("quota") == 4 && records.count("solve") == 1
+  puts "Unknown quota stopped. Both windows reset and were rechecked before automatic resume"
+end
+
+sandbox do
+  cli("--main", "--limit", "1")
+  path = File.dirname(Dir["work/**/attempt.json"].first)
+  Dir.mkdir(File.join(File.dirname(path), "attempt-002"))
+  out = cli("--main", "--limit", "1", ok: false)
+  raise out unless out.include?("Incomplete") && records.count("solve") == 1
+  puts "Ambiguous attempt after a scored result blocked resume"
+end
+
+require "pty"
+require "io/console"
+
+# Each command below executes the fixture in a fresh temporary checkout.
+def interrupt(at, method, tty: false, **config)
+  sandbox do
+    config[:hold] = at
+    File.write("simulation.json", JSON.generate(config))
+    command = [RbConfig.ruby, "test/support/matrix_fixture.rb", "--main", "--limit", "8"]
+    if tty
+      reader, input, pid = PTY.spawn({ "TERM" => "xterm-256color" }, *command)
+      reader.winsize = [26, 100]
+    else
+      reader, writer = IO.pipe
+      pid = spawn(*command, out: writer, err: writer, pgroup: true)
+      writer.close
+    end
+    out = +""
+    collector = Thread.new do
+      loop { out << reader.readpartial(4096) }
+    rescue EOFError, Errno::EIO
+    end
+    active = %w[solve critic revision grade].include?(at)
+    Timeout.timeout(12) do
+      if active
+        sleep 0.02 until File.file?("child")
+      else
+        sleep 0.02 until out.include?(at)
+      end
+      if method == :stop
+        stop_reader, stop_writer = IO.pipe
+        stopper = spawn(RbConfig.ruby, "bin/run_matrix", "--stop", out: stop_writer, err: stop_writer)
+        stop_writer.close
+        raise "Stop missed" unless stop_reader.gets.include?("GRACEFUL STOP REQUESTED")
+      elsif tty
+        input.write("\x03")
+      else
+        Process.kill("INT", -pid)
+      end
+      if active
+        sleep 0.02 until out.include?("GRACEFUL STOP REQUESTED")
+        raise "Released lock early" if stopper && Process.waitpid(stopper, Process::WNOHANG)
+      end
+      File.write("release", "")
+      if stopper
+        ack = stop_reader.read
+        success = Process.wait2(stopper).last.success?
+        raise ack unless success == !config[:crash] && ack.include?("STOPPED SAFELY") == success
+        stop_reader.close
+      end
+      success = Process.wait2(pid).last.success?
+      collector.join
+      raise out[-400..] || out unless success == !config[:crash] && out.include?("STOPPED SAFELY") == success
+      raise if out.match?(/SECRET|reward|private patch/i)
+      raise "TTY not restored" if tty && !(out.include?("\e[?25h") && out.include?("Stage 1"))
+      raise if !tty && out.include?("\e")
+      raise if Dir["work/*.lock.{stop,run}"].any?
+      if config[:crash]
+        raise unless cli("--main", "--limit", "1", ok: false).include?("Incomplete")
+      elsif active
+        expected = %w[critic revision].include?(at) ? 3 : 1
+        raise unless records.count("clean") == expected && attempts.size == expected
+        raise unless records.include?("revision") if at == "critic"
+      else
+        raise unless attempts.size == (at == "Retry delay" ? 1 : 0)
+      end
+      puts "#{method} while #{at} (#{tty ? "PTY" : "plain"}) passed"
+    end
+  ensure
+    File.write("release", "") if File.file?("child")
+    input&.close
+    reader&.close
+  end
+end
+
+interrupt("solve", :stop)
+interrupt("critic", :int, tty: true)
+interrupt("revision", :stop)
+interrupt("grade", :int, outcomes: ["verifier_error"])
+interrupt("solve", :stop, outcomes: ["crash"], crash: true)
+interrupt("WAITING FOR QUOTA", :stop, quota: [[1, 0]])
+interrupt("WAITING FOR QUOTA", :int, tty: true, quota: [[0, 4]])
+interrupt("Retry delay", :stop, outcomes: ["quota"])
+interrupt("Retry delay", :int, outcomes: ["quota"])
+
+sandbox do
+  text = cli("--main")
+  raise text[-200..] unless text.include?("360/360") && text.include?("COMPLETED")
+  raise unless rows["stability"].count("pending") == 72 && text.include?("Confirmed 288")
+  raise unless attempts.size == 360 && attempts["cell_id"].uniq.size == 360 && records.count("grade") == 360
+  cli("--main")
+  raise unless records.count("quota") == 360 && records.count("solve") == 360
+  puts "Synthetic completion, 360 unique cells and zero extra requests on resume passed"
+end
+
+sandbox do
+  cli("--main", "--limit", "1", outcomes: %w[agent_timeout_verifier_error completed])
+  raise "Regrade lost original timeout" unless rows[0]["outcome_name"] == "agent_timeout" &&
+    attempts["action"] == %w[start reverify] && records.count("solve") == 1
+  puts "Timed out submission retained its original outcome after verifier recovery"
+end

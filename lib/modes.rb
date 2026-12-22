@@ -28,6 +28,10 @@ module VerificationModes
   RUNTIME = YAML.safe_load_file(File.join(ROOT, "versions.yml")).fetch("runtime")
   MODE6_HANDOFF_SECONDS = RUNTIME.fetch("mode6_handoff_minutes") * 60
 
+  def self.phase(name)
+    Thread.current[:verification_control]&.event(:phase, phase: name)
+  end
+
   def self.models(raw)
     [raw, *raw.fetch("subagents", {}).values].flat_map do |r|
       r.fetch("transcript").select { |t| t["type"] == "PLANNER_RESPONSE" }.map { |t| t["model"] }

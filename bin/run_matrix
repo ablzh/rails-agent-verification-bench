@@ -1,17 +1,9 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Sequential batch runner for the 20 tasks x 6 modes x N reps matrix.
-# - Generates/resumes a deterministic shuffled schedule (modes shuffled within
-#   each rep x task block; tasks shuffled within each rep).
-# - Checks subscription quota via `agy usage` inside the verification image and
-#   sleeps cleanly until reset when remaining quota drops to or below --min-quota.
-# - Retries quota-aborted trials fresh while logging aborted token usage.
-# - Exports runs.csv directly consumable by `bin/analyze`.
-
-require "bundler/setup"
-require_relative "../lib/results"
-require_relative "../lib/provider"
+# Sequential runner for stage 1. Load Lemans only in the isolated worker
+# for a live series. --stop needs neither a bench nor provider access.
+require_relative "../lib/run_control"
 require "fileutils"
 require "json"
 STDOUT.sync = true
@@ -34,7 +26,7 @@ options = {
   reps: Integer(VERSIONS.dig("runtime", "repetitions_per_cell") || 3),
   seed: Integer(VERSIONS.dig("runtime", "bootstrap_seed") || 295),
 
-  min_quota: 5,
+  min_quota: 0,
   max_quota_retries: 3,
   only_rep: nil,
   limit: nil,
@@ -48,6 +40,8 @@ OptionParser.new do |o|
   o.on("--pilot TASK", "isolate one technical block, requires --output") { |v| options[:pilot] = v }
   o.on("--output PATH", "pilot directory") { |v| options[:output] = File.expand_path(v) }
   o.on("--main", "explicitly enable execution of the main series") { options[:main] = true }
+  o.on("--stop", "wait for the active run to finish safely") { options[:stop] = true }
+  o.on("--no-dashboard", "print plain progress events") { options[:plain] = true }
   o.on("--bench PATH", "lemans bench dir (default: work/bench-ready)") { |v| options[:bench] = File.expand_path(v) }
   o.on("--runs-dir PATH", "root output dir for trials (default: work/matrix-runs)") { |v| options[:runs_dir] = File.expand_path(v) }
   o.on("--schedule PATH", "schedule JSON file (default: work/schedule.json)") { |v| options[:schedule] = File.expand_path(v) }
@@ -55,7 +49,7 @@ OptionParser.new do |o|
   o.on("--model MODEL", "model slug (default: #{options[:model]})") { |v| options[:model] = v }
   o.on("--reps N", Integer, "repetitions per task x mode (default: #{options[:reps]})") { |v| options[:reps] = v }
   o.on("--seed N", Integer, "RNG seed for schedule shuffle (default: #{options[:seed]})") { |v| options[:seed] = v }
-  o.on("--min-quota PCT", Integer, "pause when weekly or 5h quota <= PCT (default: 5)") { |v| options[:min_quota] = v }
+  o.on("--min-quota PCT", Integer, "pause when weekly or 5h quota <= PCT (default: 0)") { |v| options[:min_quota] = v }
   o.on("--rep N", Integer, "run only repetition N (1..reps)") { |v| options[:only_rep] = v }
   o.on("--limit N", Integer, "run at most N pending cells in this invocation") { |v| options[:limit] = v }
   o.on("--no-quota-check", "skip agy usage check before trials") { options[:quota_check] = false }
@@ -64,17 +58,26 @@ OptionParser.new do |o|
 end.parse!
 
 abort "Unexpected arguments" unless ARGV.empty?
+if options[:stop]
+  abort "Use --stop alone or with --schedule PATH" if options.values_at(:main, :pilot, :output, :dry_run, :export_only).any?
+  result = RunControl.stop(options[:schedule]) { puts "GRACEFUL STOP REQUESTED. Waiting for cleanup and unlock." }
+  abort "Safe stop unconfirmed. Inspect the saved attempts." if result == :failed
+  puts(result == :stopped ? "STOPPED SAFELY" : "No active matrix run.")
+  exit
+end
 if options[:pilot] || options[:output]
   abort "Specify --pilot TASK and --output DIR together, without --main" unless options[:pilot] && options[:output] && !options[:main]
   path = options[:output]
   options.merge!(schedule: "#{path}/schedule.json", runs_dir: "#{path}/runs", csv_out: "#{path}/runs.csv", reps: 1)
 end
-abort "Invalid quota threshold" unless options[:min_quota].between?(5, 99)
+abort "Invalid quota threshold" unless options[:min_quota].between?(0, 99)
 abort "Invalid repetitions" unless options[:reps].positive?
+abort "Invalid repetition" if options[:only_rep] && !options[:only_rep].between?(1, options[:reps])
 abort "Invalid limit" if options[:limit] && options[:limit] < 1
 unless options[:dry_run] || options[:export_only]
   abort "Choose --pilot TASK --output DIR or explicitly enable --main" unless options[:pilot] || options[:main]
   abort "Quota check required" unless options[:quota_check]
+  abort "Main series requires the protocol seed" if options[:main] && options[:seed] != VERSIONS.dig("runtime", "bootstrap_seed")
   abort "Main series requires three repetitions" if options[:main] && options[:reps] != 3
 end
 
@@ -105,22 +108,44 @@ def load_or_build_schedule(path, reps:, seed:, model:, pilot:)
   data["pilot"] = pilot if pilot
   if File.file?(path)
     saved = JSON.parse(File.read(path))
-    abort "Existing schedule does not match requested model, seed, repetitions or cells" unless saved.except("inputs") == data
+    raise RunControl::Failure, "Existing schedule does not match requested model, seed, repetitions or cells" unless saved.except("inputs") == data
     return saved
   end
   FileUtils.mkdir_p(File.dirname(path))
-  File.write(path, JSON.pretty_generate(data))
+  File.write("#{path}.tmp", JSON.pretty_generate(data))
+  File.rename("#{path}.tmp", path)
   data
+rescue JSON::ParserError
+  raise RunControl::Failure, "Damaged schedule. Preserve it and inspect the archive before resuming."
 end
 
-FileUtils.mkdir_p(File.dirname(options[:schedule]))
-lock = File.open("#{options[:schedule]}.lock", "a")
-abort "Schedule already in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-schedule = load_or_build_schedule(options[:schedule], **options.slice(:reps, :seed, :model), pilot: options[:pilot])
+path = options[:schedule]
+design = options.slice(:reps, :seed, :model).merge(pilot: options[:pilot])
 unless options[:dry_run] || options[:export_only]
-  require_relative "../lib/series"
-  Series.bind!(schedule, options[:schedule], Lemans::Config.load_file(options[:bench]), options[:runs_dir])
+  require_relative "../lib/dashboard"
+  view = Dashboard.new(enabled: options[:main] && !options[:plain], budget: VERSIONS.dig("runtime", "trial_timeout_minutes") * 60)
+  begin
+    result = RunControl.new(path).run(view) do |run|
+      require "bundler/setup"
+      require_relative "../lib/series"
+      schedule = load_or_build_schedule(path, **design)
+      Series.run(options, schedule, run)
+    end
+  rescue RunControl::Failure => e
+    view.event(:error, message: e.message)
+  ensure
+    view.finish(result || :failed)
+  end
+  exit(result && result != :failed ? 0 : 1)
 end
+
+require "bundler/setup"
+require_relative "../lib/results"
+require_relative "../lib/provider"
+FileUtils.mkdir_p(File.dirname(path))
+lock = File.open("#{path}.lock", "a")
+abort "Schedule already in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+schedule = load_or_build_schedule(path, **design)
 
 if options[:export_only]
   Results.export(options[:runs_dir], options[:csv_out], schedule)
@@ -133,17 +158,9 @@ pending = cells.reject { |c| Results.primary(options[:runs_dir], c, schedule).la
 
 puts "Schedule: #{schedule['total']} total cells | scope=#{cells.size} | done=#{cells.size - pending.size} | pending=#{pending.size} | model=#{options[:model]}"
 
-if options[:dry_run]
-  if options[:quota_check]
-    q = Provider.quota(Lemans::Config.load_file(options[:bench]))
-    puts "Quota: #{q ? q.map { |l| "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at] || '-'})" }.join(' | ') : 'unavailable'}"
-  end
-  puts "Next 6 cells:"
-  pending.first(6).each { |c| puts "  #{c['cell_id']}" }
-  exit 0
+if options[:quota_check]
+  q = Provider.quota(Lemans::Config.load_file(options[:bench]))
+  puts "Quota: #{q.map { |l| "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at]})" }.join(' | ')}"
 end
-
-pending = pending.take(options[:limit]) if options[:limit]
-pending.each { |cell| Series.run_cell(options, schedule, cell) }
-Results.export(options[:runs_dir], options[:csv_out], schedule)
-lock.close
+puts "Next 6 cells:"
+pending.first(6).each { |c| puts "  #{c['cell_id']}" }

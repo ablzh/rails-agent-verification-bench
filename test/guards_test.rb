@@ -67,3 +67,19 @@ Dir.mktmpdir do |dir|
   raise "Matched grades should count" unless results.row(dir, cell, plan)[:solved] == 1
 end
 puts "Grading, quota, retry, policy and checker controls passed"
+
+# A generic throttle or a stale model name is not evidence of quota depletion.
+%w[RESOURCE_EXHAUSTED].concat(["HTTP 429", "model quota unknown", "rate limited"]).each do |detail|
+  refused(/Unresolved/) { Series.action(outcome("agent_error", detail), 1, 3) }
+end
+refused(/Unresolved/) { Series.action(outcome("environment_error", "quota exceeded"), 1, 3) }
+reset = (Time.now.utc + 7200).iso8601
+text = "Gemini\tWeekly Limit Remaining\t1%\t#{reset}\nGemini\tFive Hour Limit Remaining\t100%\t#{reset}\n"
+raise unless Provider.parse_quota(text).map { |v| v[:remaining_pct] }.sort == [1, 100]
+["-1%", "1.5%", "N/A", "left 19"].each do |bad|
+  refused(/quota/) { Provider.parse_quota(text.sub("1%", bad)) }
+end
+refused(/quota/) { Provider.parse_quota(text.gsub(reset, "unknown")) }
+refused(/quota/) { Provider.parse_quota(text + text) }
+refused(/quota/) { Provider.parse_quota(text.sub("Gemini", "Other")) }
+puts "Ambiguous throttles and invalid or duplicate Gemini windows rejected"

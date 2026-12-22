@@ -55,27 +55,34 @@ module Results
     end
   end
 
-  def export_attempts(root, csv, plan)
+  def attempt_row(cell, attempt, action, result)
+    usage = action == "reverify" ? {} : result.fetch("usage", {})
+    [cell["cell_id"], File.basename(attempt), action, result["trial"], result.dig("outcome", "name") || "interrupted",
+     result.dig("outcome", "scored"), *usage.values_at("input_tokens", "output_tokens", "cached_tokens", "steps"), result["duration"]]
+  end
+
+  def export_attempts(root, csv, plan, cached = nil)
     path = csv.delete_suffix(".csv") + "-attempts.csv"
     CSV.open("#{path}.tmp", "w") do |out|
       out << %w[cell_id attempt action trial outcome scored input_tokens output_tokens cached_tokens steps duration_s]
       plan["cells"].each do |cell|
+        if cached
+          cached.fetch(cell["cell_id"]).each { |row| out << row }
+          next
+        end
         Dir.glob(File.join(cell_dir(root, cell), "attempt-*")).sort.each do |attempt|
           action = read("#{attempt}/attempt.json")["action"]
           r = read(Dir.glob("#{attempt}/*/*/result.json").first || "")
-          usage = action == "reverify" ? {} : r.fetch("usage", {})
-          out << [cell["cell_id"], File.basename(attempt), action, r["trial"], r.dig("outcome", "name") || "interrupted",
-                  r.dig("outcome", "scored"), *usage.values_at("input_tokens", "output_tokens", "cached_tokens", "steps"), r["duration"]]
+          out << attempt_row(cell, attempt, action, r)
         end
       end
     end
     File.rename("#{path}.tmp", path)
   end
 
-
-  def primary(root, cell, plan)
+  def records(root, cell, plan)
     paths = Dir.glob(File.join(cell_dir(root, cell), "**", "result.json")).sort
-    records = paths.map do |path|
+    paths.map do |path|
       data = JSON.parse(File.read(path))
       raise "Wrong task, agent or model: #{path}" unless data.values_at("task", "agent", "model") ==
         [cell["task"], cell["mode"], plan["model"]]
@@ -89,13 +96,17 @@ module Results
       end
       [File.dirname(path), data]
     end
+  end
+
+  def primary(root, cell, plan)
+    records = records(root, cell, plan)
     scored = records.select { |_, r| r.dig("outcome", "scored") == true }
     raise "Duplicate scored results for #{cell["cell_id"]}" if scored.size > 1
     scored.first || records.last || [nil, {}]
   end
 
-  def row(root, cell, plan)
-    dir, result = primary(root, cell, plan)
+  def row(root, cell, plan, record = nil)
+    dir, result = record || primary(root, cell, plan)
     meta = dir ? read("#{dir}/mode_meta.json") : {}
     audit = dir ? read("#{dir}/audit.json") : {}
     critic = dir ? read("#{dir}/critic.json") : {}
@@ -142,13 +153,17 @@ module Results
 
   def export(root, file, plan)
     rows = plan.fetch("cells").map { |cell| row(root, cell, plan) }
+    write_csv(root, file, plan, rows)
+    puts "Exported #{rows.size} planned cells (#{rows.count { |r| r[:scored] }} scored)"
+  end
+
+  def write_csv(root, file, plan, rows, attempts = nil)
     FileUtils.mkdir_p(File.dirname(file))
     CSV.open("#{file}.tmp", "w") do |csv|
       csv << rows.first.keys
       rows.each { |r| csv << r.values }
     end
     File.rename("#{file}.tmp", file)
-    export_attempts(root, file, plan) if plan["inputs"]
-    puts "Exported #{rows.size} planned cells (#{rows.count { |r| r[:scored] }} scored)"
+    export_attempts(root, file, plan, attempts) if plan["inputs"]
   end
 end
