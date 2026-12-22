@@ -5,6 +5,30 @@ require "shellwords"
 require "time"
 
 module Provider
+  # Lemans normally falls back to GEMINI_API_KEY if it cannot find OAuth.
+  # Apply the same policy to the original call, critic and resumed conversation.
+  module Subscription
+    def install(task, env)
+      raise "Use a subscription" if @api_key || @auth_file != Provider.auth_file
+      runtime = VerificationModes::RUNTIME
+      env.exec!("echo '#{runtime.fetch("agy_linux_arm64_sha256")}  /usr/local/bin/agy' | sha256sum -c -")
+      super
+      raise "Unexpected agy version" unless @version == runtime.fetch("agy_cli")
+    end
+
+    private
+
+    def auth_files = [Provider.auth_file]
+
+    def subscription_command(args, workspace:)
+      settings = JSON.generate(useG1Credits: false, allowNonWorkspaceAccess: workspace)
+      config = AntigravityAgent::Session::CONFIG
+      command = args.insert(2, "--settings", settings).shelljoin
+      "printf '%s' '#{settings}' > #{config}/settings.json && " \
+        "#{Provider.run_as_solver(AntigravityAgent::Session::HOME_DIR, command)}"
+    end
+  end
+
   module_function
 
   def auth_file
@@ -24,19 +48,30 @@ module Provider
 
   def run_as_solver(home, command)
     dir = Shellwords.escape(home)
-    "chown -R solver:solver #{dir} && exec setpriv --reuid=solver --regid=solver --init-groups --no-new-privs env HOME=#{dir} #{command}"
+    "chown -R solver:solver #{dir} && exec setpriv --reuid=solver --regid=solver --init-groups --no-new-privs env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENAI_USE_VERTEXAI HOME=#{dir} #{command}"
   end
 
   def parse_quota(text)
-    limits = text.lines.filter_map do |line|
-      bucket, label, value, reset = line.chomp.split("\t")
-      next unless bucket&.match?(/Gemini/i) && value&.match?(/\d+/)
-      pct = Integer(value[/\d+/])
-      raise "Invalid remaining quota" unless pct.between?(0, 100)
-      { label: label.strip, remaining_pct: pct, reset_at: reset.to_s.strip }
+    limits = {}
+    text.each_line do |line|
+      bucket, label, value, reset = line.chomp.split("\t").map(&:strip)
+      next unless bucket&.match?(/\bGemini\b/i)
+      key = case label
+      when /\A(?:five[ -]hour|5[ -]?h(?:our)?) limit remaining\z/i then "5h"
+      when /\Aweekly limit remaining\z/i then "weekly"
+      end
+      next unless key
+      raise "Invalid remaining quota" unless value&.match?(/\A\d{1,3}%\z/) && value.to_i <= 100
+      raise "Ambiguous Gemini quota" if limits.key?(key)
+      raise "Invalid quota reset" unless reset&.match?(/(?:Z|[+-]\d\d:\d\d)\z/)
+      at = Time.iso8601(reset)
+      raise "Stale quota reset" unless at > Time.now
+      limits[key] = { label: key, remaining_pct: value.to_i, reset_at: at.utc.iso8601 }
     end
-    raise "Missing required Gemini quota windows" unless [/week/i, /five hour|5.?h/i].all? { |r| limits.any? { |l| l[:label].match?(r) } }
-    limits
+    raise "Missing required Gemini quota windows" unless limits.size == 2
+    limits.values_at("5h", "weekly")
+  rescue ArgumentError
+    raise "Invalid quota reset"
   end
 
   def quota(config)

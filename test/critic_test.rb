@@ -51,10 +51,19 @@ class InMemoryRunner
 
     return Receipt.new("", 0, 0) unless command.include?("agy --mode")
     kind = command.include?("lemans-critic") ? :critic : (command.include?("--conversation") ? :revision : :initial)
+    argv = Shellwords.split(command.split(" && ").last)
+    settings = JSON.parse(argv.fetch(argv.index("--settings") + 1))
+    raise "Credit fallback" unless settings["useG1Credits"] == false
+    raise "Wrong workspace policy" unless settings["allowNonWorkspaceAccess"] == (kind != :critic)
+    raise "API fallback" unless command.include?("-u GEMINI_API_KEY")
     @calls << [kind, timeout]
     factor = kind == :revision ? 2 : 1
     usage = { input_tokens: 10*factor, output_tokens: 5*factor, cache_read_tokens: 20*factor, thinking_tokens: 1*factor, total_tokens: 15*factor }
     lines = [JSON.generate(event: "init", conversation_id: ID)]
+    if Thread.current[:reply] == :"quota_#{kind}"
+      lines << JSON.generate(event: "result", result: { conversation_id: ID, status: "ERROR", usage: usage, error: "Model quota exceeded" })
+      return Receipt.new(lines.join("\n"), 60, 1)
+    end
     if kind == :critic && Thread.current[:reply] == :timeout
       return Receipt.new(lines.join("\n"), 300, 124)
     end
@@ -71,13 +80,14 @@ raise "Lost bytes" unless messages.size == 5 && messages.map { |s| s[/<part>(.*)
 items = messages.map { |m| { "type" => "USER_INPUT", "content" => m } }
 raise "Shortened review accepted" if VerificationModes::Reviewer.delivered?(items.drop(1), text)
 raise "Wrong order accepted" if VerificationModes::Reviewer.delivered?(items.reverse, text)
-config = Lemans::Config.load_file("work/bench-ready")
+profile = Struct.new(:timeout, :step_limit, :exec_timeout, :max_output_tokens, :cost_limit).new(5400)
+environment = Struct.new(:workdir).new("/app")
+task = Struct.new(:instruction, :environment, :config).new("Synthetic feature", environment, nil)
 failures = 0
 cases = [600, 2700, 4500].map { |duration| [duration, "Review this issue"] }
-(cases + [[600, "APPROVED"], [600, ""], [600, :timeout], [600, :empty]]).each do |duration, reply|
+(cases + [[600, "APPROVED"], [600, ""], [600, :timeout], [600, :empty], [600, :quota_initial], [600, :quota_critic], [600, :quota_revision]]).each do |duration, reply|
   Thread.current[:reply] = reply
-  agent = VerificationModes::Mode6Agent.allocate
-  Lemans::Agent.instance_method(:initialize).bind_call(agent, profile: config.agent, model: MODEL)
+  agent = VerificationModes::Mode6Agent.new(profile: profile, model: MODEL)
   agent.define_singleton_method(:model_price) { |_| nil }
   env = InMemoryRunner.new(duration)
   agent.instance_variable_set(:@version, "1.6.1")
@@ -86,9 +96,17 @@ cases = [600, 2700, 4500].map { |duration| [duration, "Review this issue"] }
   agent.define_singleton_method(:clock) { Thread.current[:virtual].shift || raise("unexpected timer call") }
   artifacts = {}
   Thread.current[:virtual] = [0, duration, duration + 300]
-  result = agent.send(:run_mode6_with_critic, config.tasks.first, env, "/app", artifacts) {}
+  result = agent.send(:run_mode6_with_critic, task, env, "/app", artifacts) {}
   Thread.current[:virtual] = nil
   report = JSON.parse(artifacts["critic.json"])
+  if reply.to_s.start_with?("quota_")
+    raise unless result.outcome.status == :agent_error && result.error.match?(/quota exceeded/i)
+    raise unless result.usage.cached_tokens == 20 * env.calls.size
+    raise if reply != :quota_initial && !artifacts.key?("critic_session.json")
+    raise if reply == :quota_revision && !artifacts.key?("revision.log")
+    puts "#{reply} preserved session and usage"
+    next
+  end
   unless reply == "Review this issue"
     status = { "APPROVED" => "completed_approved", :empty => "skipped_empty_diff" }.fetch(reply, "review_error")
     raise report.to_s unless report["status"] == status && result.error? == (status == "review_error") && !env.calls.assoc(:revision)
@@ -105,3 +123,15 @@ cases = [600, 2700, 4500].map { |duration| [duration, "Review this issue"] }
   failures += 1 if actual != expected || result.usage.cached_tokens != expected_cache
 end
 exit 1 if failures.positive?
+
+ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"] = "#{__FILE__}.absent"
+ENV["GEMINI_API_KEY"] = "synthetic"
+[VerificationModes::Mode6Agent, VerificationModes::Reviewer].each do |klass|
+  begin
+    klass.new(profile: profile, model: MODEL)
+    raise "API key fallback"
+  rescue RuntimeError => e
+    raise unless e.message == "Missing subscription credential"
+  end
+end
+puts "Missing OAuth stopped the solver and reviewer with an API key present"

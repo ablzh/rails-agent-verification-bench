@@ -53,14 +53,12 @@ module VerificationModes
   end
 
   class BaseAgent < AntigravityAgent
+    include Provider::Subscription
     include Critic
     include Telemetry
 
     def install(task, env)
-      raise "Use a subscription" if @api_key || @auth_file != Provider.auth_file
-      env.exec!("echo '#{RUNTIME["agy_linux_arm64_sha256"]}  /usr/local/bin/agy' | sha256sum -c -")
       super
-      raise "Unexpected agy version" unless @version == RUNTIME["agy_cli"]
       @hashes = {}
       @stratum = VerificationModes.stratum_for(task.name)
       prepare_mode!(task, env, task.environment.workdir, @stratum, @hashes)
@@ -93,7 +91,7 @@ module VerificationModes
               "--output-format", "stream-json", "--print-timeout", "0", "--model", model]
       args += ["--conversation", id] if id
       args += ["-p", prompt]
-      "cd #{Shellwords.escape(task.environment.workdir)} && #{Provider.run_as_solver(Session::HOME_DIR, args.shelljoin)}"
+      "cd #{Shellwords.escape(task.environment.workdir)} && #{subscription_command(args, workspace: true)}"
     end
 
     def prepare_mode!(task, env, workdir, stratum, installed_hashes)

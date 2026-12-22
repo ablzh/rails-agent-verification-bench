@@ -23,6 +23,8 @@ module VerificationModes
   # Uses the same native accounting as the first pass and a new conversation
   # in a different sandbox. The application and the agent's HOME are absent.
   class Reviewer < AntigravityAgent
+    include Provider::Subscription
+
     # agy 1.6.1 can silently shorten a single long user message. Keep the
     # complete input in one conversation, checking every delivered piece.
     MAX_BYTES = 128_000
@@ -59,7 +61,6 @@ module VerificationModes
     def review(task, env, prompt, seconds)
       @limit = seconds
       install(task, env)
-      raise "Unexpected CLI version" unless @version == RUNTIME["agy_cli"]
       env.exec!(<<~SH)
         set -eu
         cd /
@@ -86,8 +87,7 @@ module VerificationModes
     def command_for(_task, _id)
       args = ["agy", "--mode=plan", "--disable-slash-commands", "--output-format", "stream-json",
               "--print-timeout", "0", "--model", model, "--input-format", "stream-json"]
-      "cd /run/lemans-critic && echo '{\"allowNonWorkspaceAccess\":false}' > #{Session::CONFIG}/settings.json && " \
-        "#{Provider.run_as_solver(Session::HOME_DIR, args.shelljoin)} < /run/review-prompt"
+      "cd /run/lemans-critic && #{subscription_command(args, workspace: false)} < /run/review-prompt"
     end
   end
 
