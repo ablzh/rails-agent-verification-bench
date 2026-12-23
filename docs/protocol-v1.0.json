@@ -1,0 +1,60 @@
+{
+  "project": "rails-agent-verification-bench",
+  "tag": "protocol-v1.0",
+  "source_revision": "46d1a292e427b2d97dad3fd3d328d6dfca27386d",
+  "stage": "v1.0",
+  "frozen_at_utc": "2026-12-22T23:51:56Z",
+  "series": "7c570eaa1d880654e70490491b8d2fc82ca7c06bbbeae566dfbf0bdfc1e3556c",
+  "profile": "ff8371d6ac733545",
+  "model": "gemini-helium-xhigh",
+  "agy_cli": "1.6.1",
+  "host_ruby": "ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [arm64-darwin27]",
+  "seed": 295,
+  "tasks": 20,
+  "modes": [
+    "mode1-baseline",
+    "mode2-skills",
+    "mode3-sorbet",
+    "mode4-batch",
+    "mode5-hooks",
+    "mode6-critic"
+  ],
+  "repetitions": 3,
+  "scheduled_cells": 360,
+  "completed_cells_at_freeze": 0,
+  "shared_budget_minutes": 90,
+  "mode6_handoff_minutes": 75,
+  "controls": 60,
+  "nested_human_controls": 24,
+  "blind_review_protocol_sha256": "ac80a2940520ea7b4f23d4a293dcc71a926bc15b3f73dc477ab8bfe57efb848b",
+  "prior_exposure": "An earlier technical pilot exposed a possible rollback risk. All pilot outcomes are excluded from the main comparisons.",
+  "analysis": {
+    "primary_outcome": "Confirmed positive reward among 60 scheduled cells per mode.",
+    "missing_grades": "Count as zero confirmed successes in the primary contrasts. Keep raw rewards missing and report worst-case bounds in both directions.",
+    "browser_tasks": "Require agreement on visible status, individual checks and reward across both grades for each of the four Selenium tasks.",
+    "comparisons": "Compare each intervention with baseline using an exact two-sided sign-flip test on paired task differences and Holm adjustment.",
+    "uncertainty": "Resample matched repetitions within tasks and whole tasks separately."
+  },
+  "source_sha256": {
+    "docs/research-plan.md": "9eb3181e2ac2af26786d9626e568665678313a98f483aa48ad0426b70dfced9e",
+    "README.md": "7869dcc32b16ca8fa4b98a387ed94a5025fa5e9d0e62ae7e85b1681f8c1addfa",
+    "versions.yml": "22c9f8eb28e57bf32678ae54587206acd6f1f1e41e28c929ffa2da6fda5da324",
+    "bin/run_matrix": "98798762975f2c645578be319eb50ac5772257219b0535273c057a537aad7426",
+    "bin/audit": "c119b88c0b863cb15e26dc2de965dc2e494575885b8468f574f0321cc7c0ab17",
+    "bin/analyze": "225893f6be709c03f12d3706d6a8c6942cab46cb651b750f9faaa79f399e5529",
+    "analysis/verify_sessions.rb": "ab5002dfeabf9a4407d91ea706a8bf3795094c4f0f2d50c3b8e14ae3741605a9",
+    "analysis/blind_review/batch.rb": "9265339de2fe68b38c496fb44fd21d9a95d53a654691f17c7b2b16ccae232293",
+    "analysis/blind_review/rubric.md": "5ccbe6c6c37f6f55d453db0663655c75fdde070cedeb2a15b1da61c1d929ac61",
+    "analysis/blind_review/report.schema.json": "49028be5f945f030f7a9de823eede4ce1c233b5e1a50c38756037f3e6a2d3daa",
+    "analysis/blind_review/evidence.rb": "f9ee0e0b4d0136c9d0efa057baef443657c8fe54b7888d32bafe853da8d9bea0"
+  },
+  "private_artifact_sha256": {
+    "work/protocol-lock.sha256": "e9e70b6eb06c7568f8cad8a513abf36d9c327be19d4a5eeb07e6c3962ebcdb7a",
+    "work/protocol-lock.json": "ad0d26948367861d157e12b407c6e58776b24fe654efaee238a39a7135f5b8ec",
+    "work/protocol.sha256": "4c00ec64eef77bb2b1acb148fcbbcabc61d729246a8fbaa89cf0ad85ad2dc40f",
+    "work/protocol-revision.txt": "dc3677db78586eb74ac23056f57e1e357e4283eb27a47be1242c141affbb6c8e",
+    "work/protocol.tar": "2e23322da8ded7f382f1d49e967b8424a5595087a71947130c03ac1f66e6521a",
+    "work/schedule.json": "2658dd2a8baf1b560a86f40090e30176cf34ae323bef7d68fd2d96f7da043b51",
+    "work/controls.json": "e100e2cfc4df560858a8a07607a4312706d4f6a70a2d24adacba5decc1c7c967"
+  }
+}
