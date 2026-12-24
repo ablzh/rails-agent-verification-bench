@@ -6,17 +6,24 @@ module VerificationModes
   # Antigravity restores its session files just before exec. Account for this
   # setup, the review container and the handoff under the same wall clock.
   class TimedEnvironment < SimpleDelegator
+    attr_reader :timeout_output
+
     def initialize(env, deadline)
       super(env)
       @deadline = deadline
     end
 
     def exec(command, timeout: nil, **kwargs)
-      if timeout && command.include?("agy --mode")
+      invocation = timeout && command.include?("agy --mode")
+      if invocation
         timeout = [timeout, @deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)].min
         raise "Shared agent deadline expired" if timeout < 1
       end
-      __getobj__.exec(command, timeout: timeout, **kwargs)
+      result = __getobj__.exec(command, timeout: timeout, **kwargs)
+      if invocation
+        @timeout_output = result.exit_code == 124 ? result.output : nil
+      end
+      result
     end
   end
 
@@ -99,6 +106,7 @@ module VerificationModes
       budget = profile.timeout.to_f
       @override_timeout = [budget, MODE6_HANDOFF_SECONDS].min
       initial = AntigravityAgent.instance_method(:run).bind_call(self, task, env, &log)
+      initial = TimeoutQuota.check(initial, task, env.timeout_output, artifacts, :solver)
       diff = capture_working_diff(env, workdir)
       elapsed = clock - start
       remaining = budget - elapsed
@@ -136,6 +144,7 @@ module VerificationModes
       revised = AntigravityAgent.instance_method(:run).bind_call(self, task, env, history: initial.raw_result) do |stream|
         artifacts["revision.log"] = stream.read
       end
+      revised = TimeoutQuota.check(revised, task, env.timeout_output, artifacts, :revision)
       after = JSON.parse(revised.raw_result)
       raise "Missing revision invocation" unless after["streams"].size > prior["streams"].size
       report["status"] = revised.error? ? "revision_error" : "revision_triggered"
@@ -170,10 +179,12 @@ module VerificationModes
         #{diff}
       PROMPT
       reviewer = Reviewer.new(profile: profile, model: model)
-      response = Provider.sandbox(task.config) do |env|
-        env = TimedEnvironment.new(env, @deadline) if @deadline
-        reviewer.review(task, env, prompt, seconds)
+      response, output = Provider.sandbox(task.config) do |env|
+        timed = TimedEnvironment.new(env, @deadline)
+        [reviewer.review(task, timed, prompt, seconds), timed.timeout_output]
       end
+      artifacts["critic.log"] = output if output
+      response = TimeoutQuota.check(response, task, output, artifacts, :critic)
       @review_usage = response.usage
       raw = JSON.parse(response.raw_result)
       report["usage"] = raw["usage"]

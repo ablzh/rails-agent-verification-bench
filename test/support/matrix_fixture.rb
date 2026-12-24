@@ -57,7 +57,8 @@ end
 
 def Series.inputs(_, plan)
   { "series" => SIM.fetch("series", "fixed"), "tasks" => TASKS.to_h { |id| [id, "digest"] },
-    "profile" => "profile", "agy" => "1.6.1", "browser_tasks" => plan["cells"].map { |c| c["task"] }.uniq.first(4) }
+    "profile" => "profile", "agy" => "1.6.1", "code" => { "lib/timeout_quota.rb" => "fixture" },
+    "browser_tasks" => plan["cells"].map { |c| c["task"] }.uniq.first(4) }
 end
 
 class Lemans::Trial
@@ -112,6 +113,14 @@ class Lemans::Trial
           complete_prompt: true, tool_calls: 0, usage: { steps: 1 } })
       end
       usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
+      if kind.start_with?("agent_timeout")
+        response = Lemans::Agent::Response.new(outcome: Lemans::Result::Outcome.new(:agent_timeout), usage:)
+        diagnostic = kind == "agent_timeout_quota" ? "Model quota exceeded" : ""
+        artifacts = {}
+        response = VerificationModes::TimeoutQuota.check(response, task, diagnostic, artifacts, :solver)
+        artifacts.each { |name, bytes| save(name, bytes) }
+        return result.failed!(:agent_error, response.error, usage:) if response.error?
+      end
       case kind
       when "quota", "uncertain"
         detail = kind == "quota" ? "model quota exceeded" : "HTTP 429 SECRET"

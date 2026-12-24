@@ -36,7 +36,6 @@ module Series
 
   ROOT = VerificationModes::ROOT
   VERSIONS = YAML.safe_load_file(File.join(ROOT, "versions.yml"))
-  QUOTA = /\b(?:quota (?:has been |is )?(?:exceeded|exhausted|depleted)|(?:exceeded|exhausted|reached) (?:your |the )?(?:model )?quota(?: limit)?|quota_exceeded)\b/i
   module_function
 
   def files(root, globs)
@@ -119,6 +118,9 @@ module Series
     name = result.fetch("outcome").fetch("name")
     return :reverify if name == "verifier_error" && attempts <= maximum
     return :quota if quota_error?(result) && attempts <= maximum
+    if result.dig("outcome", "detail").to_s.include?(VerificationModes::TimeoutQuota::AMBIGUOUS)
+      raise RunControl::Failure, "Ambiguous quota at agent timeout. No grade or retry. Inspect timeout_quota.json and session logs."
+    end
     label = Lemans::Result::Outcome::ALL.map(&:to_s).include?(name) ? name : "outcome"
     raise RunControl::Failure, "Unresolved #{label} after #{attempts} attempts. Evidence retained."
   end
@@ -191,11 +193,13 @@ module Series
     receipt = { "trial" => id, "result_sha256" => Digest::SHA256.file("#{dir}/result.json").hexdigest }
     patch = "#{dir}/agent.patch"
     receipt["patch_sha256"] = Digest::SHA256.file(patch).hexdigest if File.file?(patch)
+    checks = "#{dir}/timeout_quota.json"
+    receipt["timeout_quota_sha256"] = Digest::SHA256.file(checks).hexdigest if File.file?(checks)
     receipt
   end
 
   def quota_error?(result)
-    result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "detail").to_s.match?(QUOTA)
+    result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "detail").to_s.match?(Provider::QUOTA_REJECTION)
   end
 
   RETRY_DELAY = 60
@@ -207,7 +211,7 @@ module Series
       limits = Provider.quota(config)
       run.event(:quota, windows: limits, measured: Time.now.to_i)
       depleted = limits.select { |l| l[:remaining_pct] <= threshold }
-      return true if depleted.empty?
+      return limits if depleted.empty?
       at = depleted.map { |l| Time.iso8601(l.fetch(:reset_at)) }.max + RESET_GRACE
       run.event(:waiting, until_at: at.to_i, reason: :quota)
       return false if run.stopping?([at - Time.now, 0].max)
@@ -262,7 +266,8 @@ module Series
         control.event(:waiting, until_at: Time.now.to_i + RETRY_DELAY, reason: :retry)
         return if control.stopping?(RETRY_DELAY)
       end
-      return unless op == :reverify || wait_for_quota(config, options.fetch(:min_quota), control)
+      preflight = wait_for_quota(config, options.fetch(:min_quota), control) unless op == :reverify
+      return unless op == :reverify || preflight
       return if control.stopping?
       raise RunControl::Failure, "Series inputs changed while waiting" unless inputs(config, plan) == plan.fetch("inputs")
       path = File.join(base, format("attempt-%03d", number))
@@ -274,14 +279,14 @@ module Series
       end
       return unless reserved
       control.event(:phase, phase: :starting)
-      perform(plan["model"], task, path, op, previous_dir, previous, control)
+      perform(plan["model"], task, path, op, previous_dir, previous, control, preflight)
       history.read(cell)
       history.export
       control.event(:saved, **history.stats)
     end
   end
 
-  def perform(model, task, path, op, previous_dir, previous, control)
+  def perform(model, task, path, op, previous_dir, previous, control, preflight)
     parent = File.expand_path("../..", previous_dir) if op == :reverify
     store = AttemptStore.new(path, parent)
     store.setup
@@ -299,11 +304,12 @@ module Series
     job = Lemans::Runner::Task.new(model, task, index: 1, store: store, **restart)
     job.result.extend(Phases)
     Thread.current[:verification_control] = control
+    Thread.current[:verification_preflight] = preflight
     result = job.run
     control.event(:phase, phase: :saving)
     dir = File.join(path, model, result.id)
     if op == :reverify
-      %w[mode_meta.json critic.json critic_session.json critic_initial.patch revision.log hooks verify].each do |name|
+      %w[mode_meta.json critic.json critic_session.json critic_initial.patch revision.log timeout_quota.json hooks verify].each do |name|
         from = File.join(previous_dir, name)
         to = File.join(dir, name)
         FileUtils.cp_r(from, to) if File.exist?(from) && !File.exist?(to)
@@ -313,6 +319,7 @@ module Series
     raise RunControl::Failure, "Missing or changed artifact. Inspect the archived attempt." if store.lost?
     File.write("#{path}/saved.json", JSON.generate(receipt(dir, result.id)))
   ensure
+    Thread.current[:verification_preflight] = nil
     Thread.current[:verification_control] = nil
   end
 end

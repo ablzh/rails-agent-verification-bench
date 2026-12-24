@@ -15,6 +15,7 @@ require "lemans"
 require File.join(Gem::Specification.find_by_name("lemans").gem_dir, "examples/antigravity")
 
 require_relative "provider"
+require_relative "timeout_quota"
 require_relative "check_environment"
 require_relative "critic"
 require_relative "telemetry"
@@ -76,7 +77,8 @@ module VerificationModes
       response = if mode_number == 6 && history.nil?
         run_mode6_with_critic(task, environment, workdir, extra_artifacts, &log_collector)
       else
-        super
+        initial = super
+        TimeoutQuota.check(initial, task, environment.timeout_output, extra_artifacts, :solver)
       end
       collect_metadata!(task, environment, workdir, response, extra_artifacts)
       response.with(artifacts: response.artifacts.merge(extra_artifacts))

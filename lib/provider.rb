@@ -5,6 +5,8 @@ require "shellwords"
 require "time"
 
 module Provider
+  QUOTA_REJECTION = /\b(?:quota (?:has been |is )?(?:exceeded|exhausted|depleted)|(?:exceeded|exhausted|reached) (?:your |the )?(?:model )?quota(?: limit)?|quota_exceeded)\b/i
+
   # Lemans normally falls back to GEMINI_API_KEY if it cannot find OAuth.
   # Apply the same policy to the original call, critic and resumed conversation.
   module Subscription

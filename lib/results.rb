@@ -45,14 +45,30 @@ module Results
       end
     end
     raise "Inconsistent reward #{dir}" unless data["reward"] == reward
+    review = cell["mode_num"] == 6 ? read("#{dir}/critic.json") : {}
+    if inputs.dig("code", "lib/timeout_quota.rb")
+      phases = []
+      phases << "solver" if review["initial_status"] == "agent_timeout" ||
+        (data.dig("outcome", "name") == "agent_timeout" && review["status"] != "revision_triggered")
+      phases << "revision" if review["status"] == "revision_triggered" && data.dig("outcome", "name") == "agent_timeout"
+      verify_timeout_checks!(dir, phases) unless phases.empty?
+    end
     if cell["mode_num"] == 6
-      review = read("#{dir}/critic.json")
       return if review["status"] == "skipped_empty_diff" && File.zero?("#{dir}/agent.patch")
       raise "Incomplete critic evidence" unless %w[revision_triggered completed_approved].include?(review["status"]) &&
         review["complete_prompt"] && review["tool_calls"] == 0 && review["models"] == [plan["model"]] &&
         review["cli_version"] == inputs["agy"] && review.dig("usage", "steps").to_i.positive? &&
         File.file?("#{dir}/critic_initial.patch") && File.file?("#{dir}/critic_session.json")
     end
+  end
+
+  def verify_timeout_checks!(dir, phases)
+    file = File.join(dir, "timeout_quota.json")
+    receipt = read(File.expand_path("../../saved.json", dir))
+    checks = read(file)
+    raise "Missing or changed timeout evidence #{dir}" unless checks.is_a?(Array) &&
+      checks.map { |check| check["phase"] } == phases && checks.all? { |check| check["decision"] == "ordinary" } &&
+      receipt["timeout_quota_sha256"] == Digest::SHA256.file(file).hexdigest
   end
 
   def attempt_row(cell, attempt, action, result)

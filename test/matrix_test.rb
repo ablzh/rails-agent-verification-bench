@@ -34,13 +34,40 @@ sandbox do
   raise text unless text.include?("RUNNING") && !text.include?("\e")
   raise unless plan["total"] == 360 && rows.size == 360 && attempts.size == 2
   raise unless rows[0]["outcome_name"] == "agent_timeout" && rows[0]["scored"] == "true"
-  raise unless records.count("quota") == 2 && records.count("clean") == 2
+  raise unless records.count("quota") == 3 && records.count("clean") == 2
   first = File.binread("work/schedule.json")
   raise unless cli("--main", "--limit", "1", series: "changed", ok: false).match?(/inputs/i)
   cli("--main", "--limit", "1")
   raise unless File.binread("work/schedule.json") == first && records.count("solve") == 3
   raise unless attempts["cell_id"] == plan["cells"].first(3).map { |c| c["cell_id"] }
+  note = Dir["work/**/timeout_quota.json"].fetch(0)
+  checks = JSON.parse(File.read(note))
+  raise unless rows[0]["reward"] == "0.0" && checks.first["decision"] == "ordinary"
+  checks.first["decision"] = "ambiguous"
+  File.write(note, JSON.generate(checks))
+  cli("--export-only", ok: false)
   puts "Synthetic start, timeout, first scored grades, input identity and resume passed"
+end
+
+sandbox do
+  text = cli("--main", "--limit", "1", quota: [[50, 1], [45, 0]], outcomes: ["agent_timeout"], ok: false)
+  raise text unless text.include?("timeout_quota.json") && !records.include?("grade")
+  raise unless attempts["scored"] == ["false"] && rows[0]["reward"].nil? && attempts["input_tokens"] == ["100"]
+  note = Dir["work/**/timeout_quota.json"].fetch(0)
+  raise unless JSON.parse(File.read(note)).first["decision"] == "ambiguous"
+  raise unless cli("--main", ok: false).include?("timeout_quota.json") && records.count("solve") == 1
+  File.write(note, "[]")
+  raise "Changed quota evidence accepted" unless cli("--main", ok: false).include?("Incomplete")
+  puts "Ambiguous timeout blocked grading and resume, including altered evidence"
+end
+
+sandbox do
+  cli("--main", "--limit", "1", fast: true, outcomes: %w[agent_timeout_quota completed],
+    quota: [[1, 10], [0, 9], [100, 9]])
+  raise unless attempts["action"] == %w[start quota] && attempts["scored"] == %w[false true]
+  raise unless attempts["cell_id"].uniq.size == 1 && records.count("grade") == 1 && records.count("quota") == 3
+  raise unless Dir["work/**/agent.patch"].map { |path| File.read(path) }.uniq.size == 2
+  puts "Confirmed timeout retries the same cell with a new solver and only one grade"
 end
 
 sandbox do
@@ -180,6 +207,7 @@ def interrupt(at, method, tty: false, **config)
 end
 
 interrupt("solve", :stop)
+interrupt("solve", :int, quota: [[1, 44], [0, 42]], outcomes: ["agent_timeout_quota"])
 interrupt("critic", :int, tty: true)
 interrupt("revision", :stop)
 interrupt("grade", :int, outcomes: ["verifier_error"])
@@ -203,5 +231,7 @@ sandbox do
   cli("--main", "--limit", "1", outcomes: %w[agent_timeout_verifier_error completed])
   raise "Regrade lost original timeout" unless rows[0]["outcome_name"] == "agent_timeout" &&
     attempts["action"] == %w[start reverify] && records.count("solve") == 1
+  notes = Dir["work/**/timeout_quota.json"]
+  raise unless records.count("quota") == 2 && notes.size == 2 && FileUtils.compare_file(*notes)
   puts "Timed out submission retained its original outcome after verifier recovery"
 end
