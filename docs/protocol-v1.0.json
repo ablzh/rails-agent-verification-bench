@@ -1,9 +1,9 @@
 {
   "project": "rails-agent-verification-bench",
   "tag": "protocol-v1.0",
-  "source_revision": "c0fde73c1a433d4e1af5e462d37ea59d9a5ebdac",
+  "source_revision": "9c8964fd4621d235ff55c5d414556e7ac249f83f",
   "stage": "v1.0",
-  "frozen_at_utc": "2026-12-24T08:25:36Z",
+  "frozen_at_utc": "2026-12-24T08:36:43Z",
   "series": "b573202bc113f244fec457cd2252073bd05e89d765331cb7e4355c51b0a3cae3",
   "profile": "ff8371d6ac733545",
   "model": "gemini-helium-xhigh",
@@ -119,7 +119,7 @@
     "modes/skills/rails-schema-and-queries/SKILL.md": "1752f7007c32a032506426a50bc25389d102cc506b6fde1b9f978ed9294c9ee7",
     "modes/strata.yml": "d55ff79ee1b6fe3706624e19e5f24c673573b7b908f4769bce83c2ac463293bf",
     "repro/archive.rb": "9c517d1a7ff464285f1093af2910f6aa2577ead9f6132509b5dfc2f3a3b5c71f",
-    "repro/bench.rb": "b92162f43f0eadabb7a530971a409fe7e21691295f1778527a86bf7d3e3a23ae",
+    "repro/bench.rb": "4f3af4d5366012c5505ee1c408a496925d0e4184a5295af902aac0923e16523a",
     "repro/build.rb": "2076fd003ffaed46b9a4c8c47e61cbc58d511dfbe57bd336df33bdb92be4ff3d",
     "repro/check.rb": "a64fc5b2490f516aa360e14c434018b64e6257d8bb7769914fd844a464ad04e8",
     "repro/proxy.rb": "78cac39326b9196767602f3a4d5cfdb7debb1de637611b88144e7a1509537633",
@@ -149,31 +149,40 @@
     "versions.yml": "22c9f8eb28e57bf32678ae54587206acd6f1f1e41e28c929ffa2da6fda5da324"
   },
   "private_artifact_sha256": {
-    "work/protocol-lock.sha256": "0dc5175ddc6be7ad5ac52f88a756fd220d4bddacad622666e40e005b0da9acbd",
-    "work/protocol-lock.json": "9a7a5fb4f8420d348f3730b62f1f64585d305d1d0c8e37db43bb14d6fb7137fe",
-    "work/protocol.sha256": "d43c1111fe9427a27b8c04af23d2b3e062fe58ae69a02249e2cf1612cca944f9",
-    "work/protocol-revision.txt": "a48dac5bc2e1b37ad84c4d04d20292c9a24de66b6c2cc2a9377ed61bdae3d4e8",
-    "work/protocol.tar": "3a20c2ba71795f6aae5d0bbd2623ed97e2b3f73cd17eaff282fc9ef057916492",
+    "work/protocol-lock.sha256": "dc9b446886e2cd8ef97aa6d230dc730cb74f8bf577bc2be9f25020cfbc60e897",
+    "work/protocol-lock.json": "f2b73055ba1f2a111aec46225051d16cbff7200dd73bc169437618c388c47100",
+    "work/protocol.sha256": "a825c7817df1b253423a975e78c1311f3da4c507859d1fd6a8a9461c2b972598",
+    "work/protocol-revision.txt": "7b6c27ea4e30d3cea2bf0218140049b1914a086c8867370401c0f2b0fa6e8e57",
+    "work/protocol.tar": "f7ff81e86323b8f88f854632c1a9de07845b26ecdbb09f8e39c48836f448b641",
     "work/schedule.json": "51309e44d61ae5ced745b43adc1e1bfbffa5c549d5a3989e56e6e01cdb321601",
     "work/controls.json": "e100e2cfc4df560858a8a07607a4312706d4f6a70a2d24adacba5decc1c7c967"
   },
   "previous_registration": {
-    "original_tag_backup": "protocol-v1.0-before-timeout",
-    "original_tag_object": "f9c1481d97982e6f4469829a9c838959208768d1",
-    "protocol_commit": "45dfa9c7bd3af950133122fd52eb3cd546196502",
-    "series": "6eaf80cc4c18f930867955c6a25f65d83779c2887c23564908017671b8462fee",
-    "frozen_at_utc": "2026-12-24T07:36:16Z",
-    "manifest_sha256": "93b0d306bf907f6f124567a40fea17a2acffd5100a8c4f960d511e1fa589ba8d",
-    "checksum_list_sha256": "0072b2106cd090cdb392b6a63369fe121dfa0e6aabc73013f0c394de350f29c0",
+    "original_tag_backup": "protocol-v1.0-before-repro-fix",
+    "original_tag_object": "72d114738ccb4c5c6c619dcb0d4aaa20936d289a",
+    "protocol_commit": "13b31d0329e92ea463990f67c79c0f92a1e1172a",
+    "series": "b573202bc113f244fec457cd2252073bd05e89d765331cb7e4355c51b0a3cae3",
+    "frozen_at_utc": "2026-12-24T08:25:36Z",
+    "manifest_sha256": "af115b821372af5de87a134cd9b1ecc8c22305efb9e469638cfab27a947b6c00",
+    "checksum_list_sha256": "6519a013e219bdbaa3c1424c4abadd5fc7102c973511c0a03bf7087bb0050e2f",
     "previous_registration": {
-      "original_tag_backup": "protocol-v1.0-original",
-      "original_tag_object": "eeb99a118582838a35997d45be3135528333d9bc",
-      "protocol_commit": "b04d33b17c5bcc27658e6a6ddbebed23af825a4d",
-      "storage_supplement_commit": "17197c07895ecf71222d3d06d5124ff89d3ff80a",
-      "series": "7c570eaa1d880654e70490491b8d2fc82ca7c06bbbeae566dfbf0bdfc1e3556c",
-      "frozen_at_utc": "2026-12-22T23:51:56Z",
-      "manifest_sha256": "4ab30585f6f99ba8b0a954b72c94b10647f9e592c4be83b68cc3b17daafa76d3",
-      "checksum_list_sha256": "e8ababce1e1bd6349c62812092b013420a97814d528700d7306def22190a914c"
+      "original_tag_backup": "protocol-v1.0-before-timeout",
+      "original_tag_object": "f9c1481d97982e6f4469829a9c838959208768d1",
+      "protocol_commit": "45dfa9c7bd3af950133122fd52eb3cd546196502",
+      "series": "6eaf80cc4c18f930867955c6a25f65d83779c2887c23564908017671b8462fee",
+      "frozen_at_utc": "2026-12-24T07:36:16Z",
+      "manifest_sha256": "93b0d306bf907f6f124567a40fea17a2acffd5100a8c4f960d511e1fa589ba8d",
+      "checksum_list_sha256": "0072b2106cd090cdb392b6a63369fe121dfa0e6aabc73013f0c394de350f29c0",
+      "previous_registration": {
+        "original_tag_backup": "protocol-v1.0-original",
+        "original_tag_object": "eeb99a118582838a35997d45be3135528333d9bc",
+        "protocol_commit": "b04d33b17c5bcc27658e6a6ddbebed23af825a4d",
+        "storage_supplement_commit": "17197c07895ecf71222d3d06d5124ff89d3ff80a",
+        "series": "7c570eaa1d880654e70490491b8d2fc82ca7c06bbbeae566dfbf0bdfc1e3556c",
+        "frozen_at_utc": "2026-12-22T23:51:56Z",
+        "manifest_sha256": "4ab30585f6f99ba8b0a954b72c94b10647f9e592c4be83b68cc3b17daafa76d3",
+        "checksum_list_sha256": "e8ababce1e1bd6349c62812092b013420a97814d528700d7306def22190a914c"
+      }
     }
   },
   "interruption_policy": {
@@ -183,5 +192,6 @@
     "ambiguous": "Stop ungraded without retry and preserve the evidence, including a zero balance alone or an unavailable reading.",
     "evidence": "timeout_quota.json and its SHA-256 in saved.json for each affected attempt",
     "max_retries_per_cell": 3
-  }
+  },
+  "replication_check_correction": "Before collecting any main results, we updated the prepared-bench digest to include the six previously registered timeout-related changes in lib/. The measured inputs, schedule, series ID, controls and analysis are unchanged."
 }
