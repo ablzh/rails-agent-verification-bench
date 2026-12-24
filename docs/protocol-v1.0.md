@@ -29,8 +29,8 @@ We removed the second browser grade and agreement requirement to follow the
 [upstream grading procedure](https://github.com/rails/ai-evals/blob/5d79e25c7493e3518949c0dfbdd8f9d0ff8dca3f/methodology.md#grading)
 more closely. Requiring another pass could withhold a valid success after a
 timing failure. We also removed duplicate audit work described below.
-The task order, prompts, tool assignments, model, budgets, grader, images,
-statistical comparisons and control sample remain fixed. The changed harness
+At that revision the task order, prompts, tool assignments, model, budgets,
+grader, images, statistical comparisons and control sample stayed fixed. The changed harness
 has its own series identifier. All earlier evidence keeps its original identity.
 
 Later on 24 December, still at **0 of 360**, a simulated CLI stall showed
@@ -42,6 +42,30 @@ The previous registration at `45dfa9c7bd3af950133122fd52eb3cd546196502`
 is preserved under `protocol-v1.0-before-timeout`, together with its original
 checksums. The trial order, budgets, grading criteria and statistical
 comparisons remain unchanged.
+
+### Model selection before the first trial
+
+On 24 December 2026, before any main trial, we replaced Extra High with
+**Gemini Helium High**. The preceding registration at
+`dd3cf11d9ed5557ee3711112f12ad55630b6cdcb` is preserved under
+`protocol-v1.0-before-high`. It includes the earlier correction to the
+replication checksum. The initial published registration is available
+under `protocol-v1.0-original`.
+
+We selected Gemini Helium with High reasoning effort, the default thinking
+level for this model according to [Google's official Antigravity
+documentation](https://antigravity.google/docs/models/#gemini-helium).
+We chose that level to keep the study feasible within subscription quotas
+and to limit the expected time and token overhead of Extra High. We hold
+effort constant across conditions. We make no estimate of savings or of
+how changing reasoning effort would affect the results.
+
+A Low pilot had also exposed a database alert that depended on how Rails
+prepared the test database. We specified the [replay rule](#database-dependent-batch-alerts)
+before collecting any main data. Both changes are part of a new series
+identity. We kept the trial order, tasks, tool assignments, prompts,
+budgets, grader, statistical comparisons and control sample unchanged.
+Earlier pilots retain their original model, measurements and identifiers.
 
 ## What counts as a solution?
 
@@ -61,8 +85,9 @@ average its available scores across repetitions, then average the ticket means.
 ## What changes between trials?
 
 Each trial pairs one Rails Foundation Stage 2 ticket from Basecamp Fizzy with
-one mode and one repetition. All six modes use **`gemini-helium-xhigh`** through
-Antigravity CLI 1.6.1. The internal critic and any revision use that same model.
+one mode and one repetition. All six modes use **`gemini-helium-high`** through
+Antigravity CLI 1.6.1. We pass the exact model ID to the solver, the
+internal critic and any revision. We verify it in every recorded response.
 The [version manifest](../versions.yml) pins the application, benchmark and tools.
 The runner uses subscription access with paid credit fallback disabled. Before
 each new solver attempt it checks both the five-hour and weekly quota windows.
@@ -217,6 +242,38 @@ We account for interrupted attempts separately and leave unknown prices blank.
 For each ticket with measured times in both modes and a positive baseline
 median, we divide the mode's median time by the baseline median. We report
 the median of those ratios.
+
+### Database-dependent Batch alerts
+
+The common final scan always uses the migrated test database. In mode 4,
+an alert may have arisen after Rails loaded the test schema. A column
+constraint can differ between these paths. We use the following rule for
+attributing warnings to a specific verification event.
+
+1. Check the snapshot digest and the original migration replay first.
+   Consider a schema replay only if Database Consistency is the only
+   checker with missing findings, the scans completed, the draft has a
+   visible test result, the patch was stable during verification and
+   delivery of the event was confirmed.
+2. Require one native solver stream with a unique completed `bin/verify`
+   call reporting that event ID. The immediately preceding tool must
+   have successfully prepared the test schema or run a visible Rails
+   test suite with a positive test count and no failures or errors.
+   A test run supports a reconstruction. It cannot establish the exact
+   state of the discarded database.
+3. Apply the identical draft in a fresh offline environment. Run the
+   fixed `bin/rails db:test:prepare` command and Database Consistency
+   alone. Require an exact match of the reported new findings, including
+   multiplicities. Never execute commands copied from the transcript.
+4. On a match, check the final patch in the same schema context. Reuse
+   one successful observation per distinct patch in that context. An
+   alert still present in either final scan cannot count as resolved.
+   Missing, contradictory or failed evidence leaves attribution unknown.
+
+Record the migration observation, reason, supporting event and available
+schema observations separately. Report the number of these reconstructions
+and unresolved cases. They do not change any grade, the main denominator
+or the count of new warnings from the uniform final scans.
 
 ## What evidence will we keep?
 

@@ -16,7 +16,9 @@ This independent project uses one coding agent on one Rails application. It will
 
 ## Stage 1 · Verification effectiveness and cost
 
-Run the pinned Fizzy revision, 20 Rails Stage 2 tickets, `gemini-helium-xhigh`, six [mode configurations](../README.md#the-6-verification-modes) and three repetitions. Shuffle the six modes within each task and repetition using seed 295. This gives 360 scheduled cells, 60 per mode. Keep the original 90-minute shared solver budget and grading protocol. The internal critic in mode 6 can request a revision before submission. It is part of the measured workflow.
+Run the pinned Fizzy revision, 20 Rails Stage 2 tickets, `gemini-helium-high`, six [mode configurations](../README.md#the-6-verification-modes) and three repetitions. Shuffle the six modes within each task and repetition using seed 295. This gives 360 scheduled cells, 60 per mode. Keep the original 90-minute shared solver budget and grading protocol. The internal critic in mode 6 can request a revision before submission. It is part of the measured workflow.
+
+We hold reasoning effort at High, [the documented Helium default](https://antigravity.google/docs/models/#gemini-helium), for the solver, critic and revision. The study estimates differences between verification modes at this setting. It cannot estimate the effect of changing effort. Report how often [database-dependent Batch alerts](protocol-v1.0.md#database-dependent-batch-alerts) required a schema replay, how many were reproduced and how many remained unknown. Keep the common final scans comparable across all modes.
 
 Follow the [revised v1.0 protocol](protocol-v1.0.md) and [main study procedure](../README.md#main-study). Verify sessions and models, audit stored submissions, regenerate the final CSV and analyze it. Reconcile every trial, interruption and verifier retry. Count the first valid grade on all 20 tickets, including the four Selenium tickets. Report a separate comparison excluding those four tickets (48 trials per mode). The [storage cursor analysis](protocol-v1.0-addendum-01.md) uses the full schedule and leaves primary grades intact.
 

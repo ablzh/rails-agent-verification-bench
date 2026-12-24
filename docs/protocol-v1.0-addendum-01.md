@@ -57,7 +57,7 @@ Run the following command once **after** session verification, audit and the fin
 bundle exec ruby analysis/storage_sensitivity.rb --run
 ```
 
-Run it from the repository root on the private installation for the revised v1.0 series. The optional `--plan` flag in place of `--run` checks eligibility without Docker or writes. The tool requires the bound schedule in the revised manifest, a first scored grade for each cell, audit records and a matching `work/runs.csv`. Run the audit and this analysis sequentially.
+Run it from the repository root on the private installation for the `gemini-helium-high` v1.0 series. The manifest, runtime and bound schedule must agree on the model. The pre-trial switch to High and the Batch audit correction leave the storage failure signature, eligibility and one-recheck limit unchanged. The optional `--plan` flag in place of `--run` checks eligibility without Docker or writes. The tool requires the bound schedule in the revised manifest, a first scored grade for each cell, audit records and a matching `work/runs.csv`. Run the audit and this analysis sequentially.
 
 The [analysis command](../analysis/storage_sensitivity.rb) creates a private `work/storage-sensitivity-v1/` directory. `selection.json` fixes all decisions and input digests before any recheck. Each eligible cell has a reservation written before grading and a receipt with evidence digests on completion. Rerunning the command reuses recorded measurements. A reservation without a receipt counts as interrupted. Preserve this directory with the original archive. Never delete a reservation to retry a measurement.
 

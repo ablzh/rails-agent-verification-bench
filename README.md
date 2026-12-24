@@ -18,7 +18,7 @@ Publish v1.0 once the main results are audited and locked. The [blind review wor
 
 ## Runtime
 
-The primary benchmark runs use **`agy` 1.6.1 (Antigravity CLI)** with **`gemini-helium-xhigh`** (`Gemini Helium`, Extra High) via `lemans`'s Antigravity adapter, and `modes/hooks/` implements the `agy` lifecycle hook contract (`PreToolUse`, `PostToolUse`, `PreInvocation`).
+All six modes use **Gemini Helium High** through Antigravity CLI 1.6.1 and the Lemans Antigravity adapter. [Google documents High as the default thinking level for Helium](https://antigravity.google/docs/models/#gemini-helium). We pass `--model gemini-helium-high` explicitly to the solver, the independent critic and any revision. The runner rejects other models for the main series. The hooks in `modes/hooks/` implement the CLI events `PreToolUse`, `PostToolUse` and `PreInvocation`.
 
 The adapter, hook protocol, transcript measurements and budget accounting depend on this CLI and the exact Lemans revision. Keep work/ private. It contains upstream benchmark material, model transcripts, checkpoints and local findings.
 
@@ -50,7 +50,7 @@ bundle -v
 ruby repro/check.rb
 ```
 
-Use the revised annotated tag `protocol-v1.0` dated 24 December 2026, including the [timeout rule](docs/protocol-v1.0.md#quota-at-a-deadline). The preceding version at `45dfa9c` is preserved as `protocol-v1.0-before-timeout`. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
+Use the revised annotated tag `protocol-v1.0` dated 24 December 2026, with the High model and the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts). The preceding local registration at `dd3cf11` is preserved as `protocol-v1.0-before-high`. The earlier published tag object is preserved as `protocol-v1.0-original`. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
 
 ```sh
 git rev-parse protocol-v1.0
@@ -141,7 +141,7 @@ Keep a separate private copy of the archive and checksums. Restore only from a t
 
 ## Subscription auth for `agy` inside Docker (no API key needed)
 
-Only the live pilot and main trials need your own Antigravity subscription with access to the selected model. The main study requires **`gemini-helium-xhigh`** and quota in both windows. On macOS the desktop login uses Keychain. Create the Linux OAuth file once with the verified runtime image. Keep it outside the repository.
+Only the live pilot and main trials need your own Antigravity subscription with access to the selected model. The main study requires **`gemini-helium-high`** and quota in both windows. On macOS the desktop login uses Keychain. Create the Linux OAuth file once with the verified runtime image. Keep it outside the repository.
 
 ```sh
 mkdir -p ~/.gemini/antigravity-cli && chmod 700 ~/.gemini/antigravity-cli
@@ -178,7 +178,7 @@ bundle exec ruby bin/analyze --pilot work/pilot-ready/runs.csv
 bundle exec ruby bin/readiness --calibration work/calibration-ready --pilot work/pilot-ready
 ```
 
-For an isolated lower-effort infrastructure test, add `--model gemini-helium-low` to **each** `bin/run_matrix --pilot` command, including dry run, resume and export. Use a separate output directory. A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule <pilot-dir>/schedule.json`. This exercises the control flow and evidence collection. It cannot establish timing, resource use or behavior for the fixed main model, `gemini-helium-xhigh`.
+For an isolated lower-effort infrastructure test, add `--model gemini-helium-low` to **each** `bin/run_matrix --pilot` command, including dry run, resume and export. Use a separate output directory. A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule <pilot-dir>/schedule.json`. This exercises the control flow and evidence collection. It cannot establish timing, resource use or behavior for the fixed main model, `gemini-helium-high`.
 
 Run the live dashboard directly in the terminal. On macOS, wrapping the command in `/usr/bin/script` can leave its inner terminal at the original size after resizing. This can hide unchanged rows. Scroll to the bottom to see the live frame. For a persistent text log use `--no-dashboard` with output redirection.
 
@@ -231,7 +231,7 @@ The dashboard counts each cell once at its first valid grade, including scored t
 
 The schedule groups six modes within each task and repetition, shuffled with seed 295. Resume checks identity against the task files, profile, image IDs, CLI, model, harness and checker baselines. Every attempt has its own directory. `attempt.json` reserves it. After the worker returns, `saved.json` records the trial ID and SHA-256 digests of the result and any saved patch. A missing receipt, partial write, changed input, duplicate or ambiguous outcome stops execution. Preserve the whole directory and inspect it privately before recovery. Never delete or hand-edit attempts to force a retry.
 
-The agent, internal critic and revision require native subscription OAuth, the pinned CLI and [credit fallback disabled](https://antigravity.google/docs/cli/credits/) via `useG1Credits: false`. The runner removes API-key routes from the solver environment. Independently verify the account's billing settings before live use. Local flags cannot certify the provider's billing. A preflight checks both Gemini remaining percentages and reset times before each new solver attempt. The default reserve is zero. Unknown or stale data stops execution. At zero, wait for the latest exhausted window to reset plus one minute, then recheck both. An explicit mid-trial quota rejection keeps available usage and artifacts ungraded. After a one-minute delay, check quota again and retry that cell from scratch. An ambiguous throttle stops for investigation. Verifier errors retry only the same archived patch, without another solver or quota call. The shared limit is three retries per cell across restarts. Regrade token columns stay blank in the attempts CSV.
+The agent, internal critic and revision require native subscription OAuth, the pinned CLI and [credit fallback disabled](https://antigravity.google/docs/cli/credits/) via `useG1Credits: false`. The runner removes API-key routes from the solver environment. Independently verify the account's billing settings before live use. Local flags cannot certify the provider's billing. A preflight checks both Gemini remaining percentages and reset times before each new solver attempt. The default reserve is zero. We record usage and reported billing separately. Dollar estimates use the pinned adapter's price registry and stay blank when rates are unavailable. Unknown or stale data stops execution. At zero, wait for the latest exhausted window to reset plus one minute, then recheck both. An explicit mid-trial quota rejection keeps available usage and artifacts ungraded. After a one-minute delay, check quota again and retry that cell from scratch. An ambiguous throttle stops for investigation. Verifier errors retry only the same archived patch, without another solver or quota call. The shared limit is three retries per cell across restarts. Regrade token columns stay blank in the attempts CSV.
 
 #### If a timeout occurs
 
@@ -256,7 +256,7 @@ bundle exec ruby bin/analyze work/runs.csv
 
 Reconcile all attempts and missing measurements. Preserve the bound schedule, protocol archive, all trial directories, both CSVs, session checks, audit and analysis outputs in a private checksummed archive. Store an independent copy before preparing aggregate results. The blind review and its rehearsal belong to stage 2.
 
-The authoritative session data lives in `agent.result.json` and `critic_session.json`. The solver writes the first call to `agent.log` and the revision to `revision.log`. The session verifier exports `solver.events.jsonl`, `critic.events.jsonl` and `revision.events.jsonl` where applicable. It checks every response model, conversation continuity, usage totals, event hashes and the reviewed patch.
+The authoritative session data lives in `agent.result.json` and `critic_session.json`. The solver writes the first call to `agent.log` and the revision to `revision.log`. The session verifier exports `solver.events.jsonl`, `critic.events.jsonl` and `revision.events.jsonl` where applicable. It checks every response against the main model, conversation continuity, usage totals, event hashes and the reviewed patch. For a Low pilot, keep the isolated `runs/` directory beside its six-cell `schedule.json` so the verifier can identify the exception. Never mix pilots with the main export.
 
 ### Grading, audit and sensitivity analyses
 
@@ -272,6 +272,8 @@ bundle exec ruby analysis/storage_sensitivity.rb --run
 The audit starts with the four common checkers on each graded final patch after database migration. Mode 3 regenerates the final DSL and runs Sorbet as well. The three account migration outcomes come from the original hidden checks. A visible failure leaves those checks unrun. The standalone rollout probe in `test/replay_test.rb` is for setup diagnostics only.
 
 The audit verifies each snapshot digest, runs the visible suite on distinct pre-fix patches and reproduces only the checks that raised alerts. The same patch in the same trial and execution context can reuse a measurement. Hook and batch results stay separate. Each event still requires its own delivery evidence and a match for all reported findings. The beyond-green subset requires passing visible tests before the fix, a resolved finding and a positive final score. A prose objection needs human review even after a score increase.
+
+For Batch, a missing Database Consistency alert can reflect how Rails prepared the test database. The [protocol](docs/protocol-v1.0.md#database-dependent-batch-alerts) specifies when the auditor can check the same draft and submission using the test schema. The `database_replays` field preserves the migration observation, trigger and available schema measurements. Retain `agent.result.json` with the checkpoint. This diagnostic leaves grades and the uniform final scans unchanged.
 
 To resume an interrupted audit, run the same `bin/audit` command. It reuses completed reports and successful measurements saved in `audit-progress.json`. An input or checksum mismatch stops reuse. Preserve the evidence and investigate before continuing. Never clear a checkpoint to obtain a different result. Review incomplete audits before reporting.
 
