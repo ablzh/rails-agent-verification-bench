@@ -87,6 +87,8 @@ module Series
       browser_tasks << task.name if test_file.read.include?("application_system_test_case")
       checks[task.name] = Lemans::Trial::Verifier::TestScanner.for(task).tests.sort
     end
+    browser_ids = VerificationModes::STRATA.values.flat_map { |s| s.fetch("tasks") }.filter_map { |t| t.fetch("id") if t["browser"] }
+    raise "Inconsistent browser subset" unless browser_tasks.size == 4 && browser_tasks.sort == browser_ids.sort
     gem_dir = Gem::Specification.find_by_name("lemans").gem_dir
     raise "Wrong Lemans revision" unless File.read(File.join(ROOT, "Gemfile.lock")).include?(VERSIONS.dig("benchmark", "lemans_commit"))
     spec = { "profile" => config.digest, "tasks" => config.tasks.to_h { |t| [t.name, t.digest] },
@@ -130,7 +132,7 @@ module Series
       @root, @csv, @limit = options.values_at(:runs_dir, :csv_out, :max_quota_retries)
       @plan = plan
       @rows, @attempts, @last = {}, {}, {}
-      @stats = { total: plan.fetch("total"), modes: Array.new(6, 0), confirmed: 0, pending: 0, unconfirmed: 0,
+      @stats = { total: plan.fetch("total"), modes: Array.new(6, 0),
                  seconds: 0, retries: 0, interruptions: 0, errors: 0 }
       plan.fetch("cells").each { |cell| read(cell) }
     end
@@ -169,12 +171,10 @@ module Series
         Results.attempt_row(cell, path, attempt["action"], result)
       end
       dir, result = @last[id] = records.last || [nil, {}]
-      row = @rows[id] = Results.row(@root, cell, @plan, [dir, result])
+      @rows[id] = Results.row(@root, cell, @plan, [dir, result])
       if result.dig("outcome", "scored")
         @stats[:modes][cell.fetch("mode_num") - 1] += 1
         @stats[:seconds] += result.fetch("duration")
-        key = row[:scored] ? :confirmed : (row[:stability] == "pending" ? :pending : :unconfirmed)
-        @stats[key] += 1
       end
     rescue StandardError
       raise RunControl::Failure, "Incomplete, inconsistent or duplicate attempt for #{id}. Inspect the evidence before resuming."

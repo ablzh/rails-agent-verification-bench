@@ -56,15 +56,12 @@ end
 Dir.mktmpdir do |dir|
   plan = { "model" => "test", "inputs" => { "browser_tasks" => ["browser"] } }
   data = { "outcome" => { "scored" => true, "name" => "completed" }, "reward" => 1.0 }
-  audit = { "stability" => "disagreement", "repeat_grade" => { "reward" => 0.0 } }
-  File.write("#{dir}/audit.json", JSON.generate(audit))
   cell = { "task" => "browser" }
-  results = Results.dup
-  results.define_singleton_method(:primary) { |*| [dir, data] }
-  row = results.row(dir, cell, plan)
-  raise "Unstable result accepted" unless row[:solved].nil? && row[:first_reward] == 1.0 && row[:repeat_reward] == 0
-  File.write("#{dir}/audit.json", JSON.generate(audit.merge("stability" => "confirmed", "repeat_grade" => { "reward" => 1.0 })))
-  raise "Matched grades should count" unless results.row(dir, cell, plan)[:solved] == 1
+  row = Results.row(dir, cell, plan, [dir, data])
+  raise "Browser pass withheld" unless row[:scored] && row[:solved] == 1 && row[:reward] == 1.0
+  zero = Results.row(dir, cell, plan, [dir, data.merge("reward" => 0.0)])
+  raise "Browser failure discarded" unless zero[:scored] && zero[:solved] == 0 && zero[:reward] == 0.0
+  raise "Missing grade became a zero" unless Results.row(dir, cell, plan, [dir, {}])[:solved].nil?
 end
 puts "Grading, quota, retry, policy and checker controls passed"
 

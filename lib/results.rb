@@ -112,9 +112,7 @@ module Results
     critic = dir ? read("#{dir}/critic.json") : {}
     verify = dir ? events("#{dir}/verify/events.jsonl") : []
     hooks = dir ? events("#{dir}/hooks/events.jsonl") : []
-    received = result.dig("outcome", "scored") == true
-    browser = Array(plan.dig("inputs", "browser_tasks")).include?(cell["task"])
-    scored = received && (!browser || audit["stability"] == "confirmed")
+    scored = result.dig("outcome", "scored") == true
     reward = result["reward"] if scored
     raise "Invalid score for #{cell["cell_id"]}" if scored && !(Numeric === reward && reward.between?(0, 1))
     solved = reward.positive? ? 1 : 0 if scored
@@ -132,8 +130,7 @@ module Results
       task_id: cell["task"], mode_number: cell["mode_num"], run_index: cell["rep"],
       mode: cell["mode"], block_order: cell["block_order"], trial: result["trial"], model: plan["model"],
       status: scored ? "terminal" : (dir ? "ungraded" : "missing"), outcome_name: result.dig("outcome", "name"),
-      first_reward: result["reward"], repeat_reward: audit.dig("repeat_grade", "reward"),
-      stability: (audit["stability"] || "pending" if browser && received),
+      first_reward: reward,
       scored:, solved:, reward:, policy_clean: policy, policy_reward: (policy ? reward : 0.0 unless policy.nil?),
       duration_s: result["duration"], agent_seconds: phases["agent"], verifier_time_s: phases["verifier"],
       steps: usage["steps"], input_tokens: usage["input_tokens"], output_tokens: usage["output_tokens"],

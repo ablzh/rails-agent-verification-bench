@@ -48,7 +48,7 @@ module StorageSensitivity
           row[:recheck] = StorageSensitivity.recheck(@out, id.transform_keys(&:to_s), File.binread(row.fetch(:patch)), tests) do |bytes, &save|
             verifier.call(id.fetch(:task_id), bytes, &save)
           end
-          row[:analysis] = StorageSensitivity.outcome(row[:primary], row[:recheck], row[:audit_grade])
+          row[:analysis] = StorageSensitivity.outcome(row[:primary], row[:recheck])
         end
         report = StorageSensitivity.report(rows, @tasks)
         save("cells.csv", StorageSensitivity.ledger(rows))
@@ -93,13 +93,6 @@ module StorageSensitivity
       identity = primary.slice(:series, :cell_id, :task_id, :trial).merge(patch_sha256: StorageSensitivity.digest(patch))
       raise "Missing or stale audit" unless %w[measured unknown].include?(audit["status"]) &&
         audit.values_at("trial", "patch_sha256") == identity.values_at(:trial, :patch_sha256)
-      if primary[:stability]
-        repeat = audit.fetch("repeat_grade")
-        checkpoint = Results.read("#{dir}/repeat_grade.json")
-        if repeat["status"] == "measured"
-          raise "Stale browser checkpoint" unless checkpoint == audit.slice("trial", "patch_sha256", "repeat_grade")
-        end
-      end
       evidence = Results.read("#{dir}/evidence.json")
       files = %w[result.json mode_meta.json audit.json evidence.json verifier.log]
       files << "checks.json" if File.exist?("#{dir}/checks.json")
@@ -114,7 +107,7 @@ module StorageSensitivity
         flag = StorageSensitivity.classify(task: cell.fetch("task"), reward: result["reward"], evidence: evidence,
           log: File.binread("#{dir}/verifier.log"), changed: info[:changed_files], flagged: flagged)
       end
-      { primary: primary, identity: identity, patch: patch, flag: flag, audit_grade: repeat }
+      { primary: primary, identity: identity, patch: patch, flag: flag }
     end
   end
 

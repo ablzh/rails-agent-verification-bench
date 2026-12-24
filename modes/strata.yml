@@ -10,7 +10,6 @@ strata:
       - rails-safe-migrations
     tasks:
       - id: ft-account-id-rollout
-        legacy_migration_replay: true
       - id: ft-active-storage-tracking
         evil_martians_shared: true
       - id: ft-card-reactions

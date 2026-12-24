@@ -148,27 +148,19 @@ puts "One-shot regrading, interruption, integrity and incomplete verifier checks
 require_relative "../analysis/storage_sensitivity/report"
 
 zero = { status: "terminal", scored: true, reward: 0.0, solved: 0, policy_clean: true,
-         policy_reward: 0.0, first_reward: 0.0, repeat_reward: nil, stability: nil }
+         policy_reward: 0.0, first_reward: 0.0 }
 grade = { "status" => "measured", "reward" => 0.75, "visible_exit" => 0, "checks" => { "a" => "pass" } }
-adjusted = StorageSensitivity.outcome(zero.freeze, grade, nil)
+adjusted = StorageSensitivity.outcome(zero.freeze, grade)
 assert(adjusted.values_at(:reward, :solved, :policy_reward) == [0.75, 1, 0.75], "Incorrect sensitivity reward")
 assert(adjusted[:first_reward] == 0.0, "Overwrote original evidence")
-ungraded = StorageSensitivity.outcome(zero, { "status" => "recurrence" }, nil)
+ungraded = StorageSensitivity.outcome(zero, { "status" => "recurrence" })
 assert(ungraded.values_at(:reward, :solved, :scored) == [nil, nil, false], "Recurrent failure awarded credit")
-browser = zero.merge(stability: "disagreement", scored: false, solved: nil, reward: nil,
-                     repeat_reward: 0.75, policy_clean: nil, policy_reward: nil)
-assert(StorageSensitivity.outcome(browser, grade, grade)[:solved] == 1, "Missed independent browser agreement")
-[grade.merge("checks" => { "a" => "fail" }), grade.merge("reward" => 0.0),
- grade.merge("visible_exit" => 1), nil, { "status" => "unknown" }].each do |audit|
-  cell = StorageSensitivity.outcome(browser, grade, audit)
-  assert(cell[:solved].nil? && cell[:reward].nil?, "Browser disagreement scored")
-end
-puts "Secondary scoring and independent browser confirmation passed"
+puts "Secondary scoring preserved the original grade"
 
 example = (1..6).map do |m|
   original = zero.merge(task_id: "example", cell_id: "case#{m}", mode_number: m, run_index: 1,
                         scope: "main", series: "a", trial: "trial#{m}", model: "test", agent_seconds: 50)
-  { primary: original, analysis: (m == 2 ? StorageSensitivity.outcome(original, grade, nil) : original),
+  { primary: original, analysis: (m == 2 ? StorageSensitivity.outcome(original, grade) : original),
     flag: m == 2 ? "eligible" : "other", recheck: (grade if m == 2) }
 end
 report = StorageSensitivity.report(example, ["example"])
@@ -266,35 +258,15 @@ end
 Dir.mktmpdir do |root|
   plan = fixture(root)
   plan.fetch("inputs")["browser_tasks"] = ["example"]
-  runs = "#{root}/matrix-runs"
-  plan.fetch("cells").each do |cell|
-    dir, data = Results.primary(runs, cell, plan)
-    audit = Results.read("#{dir}/audit.json")
-    repeat = if cell["mode_num"] == 2
-      { status: "measured", reward: 0.75, visible_exit: 0, checks: { alpha: "pass", beta: "fail (allowed)" } }
-    else
-      { status: "measured", reward: 0.0, visible_exit: 1, checks: nil }
-    end
-    audit["repeat_grade"] = repeat
-    audit["stability"] = cell["mode_num"] == 2 ? "disagreement" : "confirmed"
-    audit["status"] = "unknown" if audit["stability"] == "disagreement"
-    File.write("#{dir}/audit.json", JSON.generate(audit))
-    File.write("#{dir}/repeat_grade.json", JSON.generate(audit.slice("trial", "patch_sha256", "repeat_grade")))
-  end
-  Results.export(runs, "#{root}/runs.csv", plan)
   study = StorageSensitivity::Study.new(root, plan, task_order: ["example"])
   before = snapshot(root)
   study.run(execute: true) { |_task, _patch, &record| passing_verifier("patch", &record) }
   assert(snapshot(root) == before, "Storage analysis changed a Selenium grade")
   csv = CSV.read("#{root}/storage-sensitivity-v1/cells.csv", headers: true)
-  assert(csv[1].values_at("first_reward", "audit_reward", "primary_reward", "sensitivity_reward") ==
-         ["0.0", "0.75", nil, "0.75"], "Lost audited browser disagreement")
-  dir, = Results.primary(runs, plan["cells"][1], plan)
-  stale = Results.read("#{dir}/repeat_grade.json").merge("trial" => "other")
-  File.write("#{dir}/repeat_grade.json", JSON.generate(stale))
-  refuses("Stale browser") { study.run(execute: false) }
+  assert(csv[1].values_at("primary_reward", "sensitivity_reward") == ["0.0", "0.75"], "Wrong browser recheck")
+  assert(!csv.headers.include?("audit_reward"), "Obsolete second grade")
 end
-puts "Browser audit disagreement preserved and stale checkpoint refused"
+puts "Eligible browser failure rechecked once without a routine second grade"
 
 Dir.mktmpdir do |root|
   plan = fixture(root)

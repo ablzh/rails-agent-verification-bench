@@ -70,24 +70,8 @@ class Audit
     if final[:status] == "measured"
       info[:total_new_findings] = Replay::CHECKERS.sum { |name| @checks.fetch(name).fetch("findings").size }
     end
-    if @task && @task.dir.join("verification_test.rb").read.include?("application_system_test_case")
-      # The same rule applies to passing and failing submissions. Preserve
-      # both observations so disagreements never trigger a new agent run.
-      repeat = repeat_grade(patch, info[:patch_sha256])
-      info[:repeat_grade] = repeat
-      initial_checks = Results.read("#{@dir}/checks.json")["checks"]
-      info[:stability] = if repeat[:status] != "measured"
-        "unknown"
-      elsif repeat[:reward] == @result["reward"] && repeat[:visible_exit] == @visible && repeat[:checks] == initial_checks
-        "confirmed"
-      else
-        "disagreement"
-      end
-      info[:status] = "unknown" unless info[:stability] == "confirmed"
-    end
     if @task&.name == "ft-account-id-rollout"
-      info[:legacy] = Replay.grade(@task, patch, legacy: true)
-      info[:status] = "unknown" if info.dig(:legacy, :status) == "unknown"
+      info[:legacy] = @visible == 0 ? Replay.rollout(Results.read("#{@dir}/checks.json").fetch("checks")) : { status: "not_run" }
     end
     info[:interventions] = interventions
     if @task && info[:interventions].any? { |e| !e[:reproduced] }
@@ -107,27 +91,6 @@ class Audit
       end
     end
     info
-  end
-
-  # A later replay can fail before bin/audit commits audit.json. Keep the
-  # second measurement independent of those later steps across resumes.
-  def repeat_grade(patch, digest)
-    path = "#{@dir}/repeat_grade.json"
-    source = File.file?(path) ? path : "#{@dir}/audit.json"
-    previous = Results.read(source)
-    identity = { "trial" => @result["trial"], "patch_sha256" => digest }
-    if previous.dig("repeat_grade", "status") == "measured"
-      raise "Stale repeat grade" unless previous.slice(*identity.keys) == identity
-      grade = previous.fetch("repeat_grade").transform_keys(&:to_sym)
-    else
-      raise "Incomplete repeat grade" if source == path
-      grade = Replay.grade(@task, patch)
-    end
-    if grade[:status] == "measured" && source != path
-      File.write("#{path}.tmp", JSON.generate(identity.merge("repeat_grade" => grade)))
-      File.rename("#{path}.tmp", path)
-    end
-    grade
   end
 
   def before(rel, expected, grade: false)

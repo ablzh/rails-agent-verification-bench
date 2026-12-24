@@ -46,6 +46,11 @@ Dir.mktmpdir do |tmp|
   raise "partial credit lost" unless rows.count { |r| r["solved"] == "1" && r["reward"] == "0.7" } == 17
   text = cli("bin/analyze", csv, "--draws", "100")
   raise text unless text.include?("57/60") && text.include?("54/60") && text.include?("56/60") && text.include?("2.00×")
+  sensitivity = text.split("## Sensitivity analysis excluding the four Selenium tickets").last
+  raise "Browser exclusion missing or wrong denominator" unless text.include?("## Primary analysis") &&
+    sensitivity.include?("45/48") && sensitivity.include?("44/48") && sensitivity.include?("42/48") &&
+    !sensitivity.include?("/60")
+  raise "Non-English report" if text.match?(/\p{Cyrillic}/)
   cli(*args, "--dry-run", "--model", "other-model", success: false)
   cli(*args, "--dry-run", "--seed", "42", success: false)
   File.open(csv, "a") { |f| f << CSV.generate_line(rows[0].fields) }

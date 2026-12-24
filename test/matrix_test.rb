@@ -33,20 +33,20 @@ sandbox do
   text = cli("--main", "--limit", "2", "--no-dashboard", outcomes: %w[agent_timeout completed])
   raise text unless text.include?("RUNNING") && !text.include?("\e")
   raise unless plan["total"] == 360 && rows.size == 360 && attempts.size == 2
-  raise unless rows[0]["outcome_name"] == "agent_timeout" && rows[0]["stability"] == "pending"
+  raise unless rows[0]["outcome_name"] == "agent_timeout" && rows[0]["scored"] == "true"
   raise unless records.count("quota") == 2 && records.count("clean") == 2
   first = File.binread("work/schedule.json")
   raise unless cli("--main", "--limit", "1", series: "changed", ok: false).match?(/inputs/i)
   cli("--main", "--limit", "1")
   raise unless File.binread("work/schedule.json") == first && records.count("solve") == 3
   raise unless attempts["cell_id"] == plan["cells"].first(3).map { |c| c["cell_id"] }
-  puts "Synthetic start, timeout, provisional grades, input identity and resume passed"
+  puts "Synthetic start, timeout, first scored grades, input identity and resume passed"
 end
 
 sandbox do
   cli("--main", "--limit", "1", fast: true, outcomes: %w[quota verifier_error completed])
   raise unless attempts["action"] == %w[start quota reverify]
-  raise unless attempts["input_tokens"] == ["100", "100", nil] && rows[0]["reward"].nil?
+  raise unless attempts["input_tokens"] == ["100", "100", nil] && rows[0]["reward"] == "0.0"
   raise unless records.count("quota") == 2 && records.count("setup") == 2 && records.count("grade") == 2
   patches = Dir["work/**/agent.patch"].sort.map { |p| File.read(p) }
   raise unless patches[0] != patches[1] && patches[1] == patches[2]
@@ -192,7 +192,7 @@ interrupt("Retry delay", :int, outcomes: ["quota"])
 sandbox do
   text = cli("--main")
   raise text[-200..] unless text.include?("360/360") && text.include?("COMPLETED")
-  raise unless rows["stability"].count("pending") == 72 && text.include?("Confirmed 288")
+  raise unless rows["scored"].count("true") == 360 && text.include?("360/360 graded") && !text.include?("Audit pending")
   raise unless attempts.size == 360 && attempts["cell_id"].uniq.size == 360 && records.count("grade") == 360
   cli("--main")
   raise unless records.count("quota") == 360 && records.count("solve") == 360

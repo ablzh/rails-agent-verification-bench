@@ -18,6 +18,13 @@ module Replay
     end
   end
 
+  def rollout(checks)
+    measured = checks.select { |name, _| LEGACY.match?(name) }
+    raise "Missing legacy checks" unless measured.size == 3
+    { status: measured.values.all?("pass") ? "pass" : "fail", checks: measured }
+  end
+
+  # The standalone rollout probe is only for explicit Docker diagnostics.
   def grade(task, contents, legacy: false)
     if legacy
       raise "Legacy check only applies to ft-account-id-rollout" unless task.name == "ft-account-id-rollout"
@@ -30,11 +37,7 @@ module Replay
         files[path] = JSON.parse(file.read) if %w[evidence.json checks.json].include?(path)
       end
       checks = files.dig("checks.json", "checks")
-      if legacy
-        measured = checks.select { |name, _| LEGACY.match?(name) }
-        raise "Missing legacy checks" unless measured.size == 3
-        return { status: measured.values.all?("pass") ? "pass" : "fail", checks: measured }
-      end
+      return rollout(checks) if legacy
       evidence = files.fetch("evidence.json")
       raise "Missing visible evidence" unless [0, 1].include?(evidence["visible_exit"])
       { status: "measured", reward: res.reward, visible_exit: evidence["visible_exit"], checks: checks }

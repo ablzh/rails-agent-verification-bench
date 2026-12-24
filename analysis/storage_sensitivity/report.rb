@@ -3,14 +3,9 @@
 require "csv"
 
 module StorageSensitivity
-  # Only eligible patches reach this point. They passed the protected-path
-  # and tampering screens even when a provisional browser grade had no policy field.
-  def self.outcome(primary, recheck, audit)
+  # Eligibility already rules out protected changes and tampering.
+  def self.outcome(primary, recheck)
     confirmed = recheck["status"] == "measured"
-    if primary[:stability]
-      keys = %w[status visible_exit checks reward]
-      confirmed &&= audit && audit.values_at(*keys) == recheck.values_at(*keys)
-    end
     reward = recheck.fetch("reward") if confirmed
     primary.merge(status: confirmed ? "terminal" : "ungraded", scored: !!confirmed,
                   solved: (reward.positive? ? 1 : 0 if confirmed), reward: reward,
@@ -49,12 +44,12 @@ module StorageSensitivity
 
   def self.ledger(cells)
     CSV.generate do |out|
-      out << %w[scope cell_id task_id mode_number run_index trial first_reward audit_reward primary_stability
+      out << %w[scope cell_id task_id mode_number run_index trial
                 primary_reward selection recheck_status recheck_reward sensitivity_reward sensitivity_solved]
       cells.each do |entry|
         row = entry.fetch(:primary)
         out << ["storage_sensitivity", *row.values_at(:cell_id, :task_id, :mode_number, :run_index, :trial,
-                :first_reward, :repeat_reward, :stability, :reward), entry[:flag], entry.dig(:recheck, "status"),
+                :reward), entry[:flag], entry.dig(:recheck, "status"),
                 entry.dig(:recheck, "reward"), *entry[:analysis].values_at(:reward, :solved)]
       end
     end

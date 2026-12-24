@@ -164,8 +164,11 @@ def load_primary_cells(csv_text)
   cells
 end
 
-def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: nil)
-  cells = load_primary_cells(csv_text)
+def analyze(csv_text, **options)
+  analyze_cells(load_primary_cells(csv_text), **options)
+end
+
+def analyze_cells(cells, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: nil)
   tasks = expected || cells.keys.map(&:first).uniq.sort
   raise ArgumentError, "Empty input" if cells.empty?
   raise ArgumentError, "Unknown task or repetition" unless cells.keys.all? { |t, _, r| tasks.include?(t) && r.between?(1, reps) }
@@ -261,31 +264,31 @@ def analyze(csv_text, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: nil
 end
 
 def fmt_pct(x) = format("%.1f%%", x * 100.0)
-def fmt_pp(x) = format("%+.1f п.п.", x * 100.0)
+def fmt_pp(x) = format("%+.1f pp", x * 100.0)
 
 def fmt_ci(ci)
   return "uninformative" if ci.nil?
 
-  "[#{fmt_pp(ci[0])}; #{fmt_pp(ci[1])}]"
+  "[#{fmt_pp(ci[0])}, #{fmt_pp(ci[1])}]"
 end
 
 def render_markdown(res)
   n = res[:total_per_mode]
   lines = []
-  lines << "В анализе #{res[:tasks].size} задач, по #{res[:reps]} повтора и #{n} ячеек на режим.\n"
-  lines << "Доли и контрасты учитывают подтверждённые решения среди всех запланированных попыток. Границы показывают влияние пропусков. Средний балл даёт каждой оценённой задаче одинаковый вес.\n"
-  lines << "| Режим | Solved (из #{n}) | Δ к Baseline (95% within-task CI) | Whole-task 95% CI | Missing-grade bounds | Holm-adj. *p* | Full Reward `1.00` | Mean Reward | Policy-Compliant Solved | Median Rel. Time |"
+  lines << "#{res[:tasks].size} tickets, #{res[:reps]} repetitions and #{n} scheduled trials per mode.\n"
+  lines << "Success rates include all scheduled trials. Bounds show the impact of missing grades. Mean reward weights each observed ticket equally. Differences are in percentage points (pp).\n"
+  lines << "| Mode | Solved (of #{n}) | Δ vs baseline (95% within-task CI) | Whole-task 95% CI | Missing-grade bounds | Holm-adjusted *p* | Full reward `1.00` | Mean reward | Policy-compliant solutions | Median relative time |"
   lines << "|-------|------------------|-----------------------------------|-------------------|----------------------|---------------|--------------------|-------------|-------------------------|------------------|"
 
   MODES.each do |mode, name|
     s = res[:stats][mode]
     pass_str = "#{fmt_pct(s[:pass_rate])} (#{s[:passes]}/#{n})"
-    pass_str += " (оценено #{s[:graded]}, пропущено #{s[:missing]})" if s[:missing].positive?
+    pass_str += " (graded #{s[:graded]}, missing #{s[:missing]})" if s[:missing].positive?
     full_str = "#{fmt_pct(s[:full_credits].fdiv(n))} (#{s[:full_credits]}/#{n})"
     mean_str = s[:mean_credit].nil? ? "—" : format("%.3f", s[:mean_credit])
-    mean_str += " (#{s[:observed_tasks]} задач)" if s[:missing].positive?
+    mean_str += " (#{s[:observed_tasks]} tickets)" if s[:missing].positive?
     pol_str = "#{fmt_pct(s[:policy_passes].fdiv(n))} (#{s[:policy_passes]}/#{n})"
-    pol_str = "— (без аудита #{s[:unaudited]})" if s[:unaudited].positive?
+    pol_str = "— (unaudited #{s[:unaudited]})" if s[:unaudited].positive?
 
     if mode == 1
       lines << "| #{mode}. #{name} | #{pass_str} | — | — | — | — | #{full_str} | #{mean_str} | #{pol_str} | `1.00×` |"
@@ -346,7 +349,7 @@ def run_self_test
   check.call(c3[:missing_bounds][1] > c3[:missing_bounds][0], "missing bounds must widen")
   check.call(within_task_bootstrap_ci([[1, 1, 1], [0, 0, 0]], reps: 3).nil?, "zero variance must be uninformative")
 
-  puts "Self-test OK!\n\nПример вывода на синтетических 360 прогонах:\n\n"
+  puts "Self-test OK!\n\nExample output for 360 synthetic trials\n\n"
   puts render_markdown(res)
 end
 
@@ -366,7 +369,9 @@ if __FILE__ == $PROGRAM_NAME
   elsif ARGV.empty?
     abort "Pass path/to/runs.csv or run with --self-test"
   else
-    tasks = YAML.safe_load_file(File.expand_path("../modes/strata.yml", __dir__)).fetch("strata").values.flat_map { |s| s["tasks"].map { |t| t["id"] } }
+    strata = YAML.safe_load_file(File.expand_path("../modes/strata.yml", __dir__)).fetch("strata")
+    tickets = strata.values.flat_map { |s| s.fetch("tasks") }
+    tasks = tickets.map { |ticket| ticket.fetch("id") }
     csv = File.read(ARGV[0])
     data = CSV.parse(csv, headers: true)
     scope = data["scope"]&.first if data.headers.include?("scope")
@@ -375,12 +380,19 @@ if __FILE__ == $PROGRAM_NAME
       cells = load_primary_cells(csv)
       abort "Expected a single complete pilot block" unless cells.size == 6 && cells.keys.map(&:first).uniq.one? &&
         cells.keys.all? { |t, _, r| tasks.include?(t) && r == 1 } && cells.values.none? { |v| v[:solved].nil? }
-      puts "Технический пилот на #{cells.keys.first.first}. Сравнение эффективности по одной задаче не проводится."
+      puts "Technical pilot on #{cells.keys.first.first}. A single ticket cannot establish comparative effectiveness."
       cells.sort.each { |(_, m, _), r| puts "#{MODES[m]}   solved=#{r[:solved]}  reward=#{r[:reward]}  #{r[:agent_seconds]} s" }
     else
       abort "Use --pilot for an isolated technical block" if data.size <= 6
-      res = analyze(csv, reps: options[:reps], draws: options[:draws], seed: options[:seed], expected: tasks)
-      puts render_markdown(res)
+      cells = load_primary_cells(csv)
+      settings = options.slice(:reps, :draws, :seed)
+      primary = analyze_cells(cells, **settings, expected: tasks)
+      browser = tickets.filter_map { |ticket| ticket.fetch("id") if ticket["browser"] }
+      abort "Expected four Selenium tickets" unless browser.size == 4
+      subset = cells.reject { |(task, _, _), _| browser.include?(task) }
+      sensitivity = analyze_cells(subset, **settings, expected: tasks - browser)
+      puts "## Primary analysis", "", render_markdown(primary), ""
+      puts "## Sensitivity analysis excluding the four Selenium tickets", "", render_markdown(sensitivity)
     end
   end
 end

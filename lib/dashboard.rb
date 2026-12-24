@@ -24,7 +24,7 @@ class Dashboard
     @activity = []
     @phase = "Checking inputs"
     @state = "RUNNING"
-    @stats = { total: pilot ? 6 : 360, modes: [0] * 6, confirmed: 0, pending: 0, unconfirmed: 0,
+    @stats = { total: pilot ? 6 : 360, modes: [0] * 6,
                seconds: 0, retries: 0, interruptions: 0, errors: 0 }
   end
 
@@ -34,7 +34,7 @@ class Dashboard
     when :history
       @stats = data
       @model = data[:model]
-      @tty ? "RUNNING · #{count}" : "RUNNING · #{count} · #{grades} · Ctrl+C to stop safely"
+      @tty ? "RUNNING · #{count}" : "RUNNING · #{count} · Ctrl+C to stop safely"
     when :trial
       @trial = data
       @agent_start = @elapsed = nil
@@ -64,11 +64,11 @@ class Dashboard
       elsif data[:errors] > @stats[:errors]
         "Ungraded error"
       else
-        "First grade saved"
+        "Grade saved"
       end
       @stats = data
       @phase = "Saved"
-      @tty ? "#{reason} · #{count}" : "#{reason} · #{count} · #{grades}"
+      @tty ? "#{reason} · #{count}" : "#{reason} · #{count}"
     when :stopping
       @state = "GRACEFUL STOP REQUESTED"
     when :error
@@ -125,7 +125,7 @@ class Dashboard
     log(@error) if @tty && @error
     log("Worker exited unexpectedly. Inspect the last attempt before resuming.") if result == :failed && !@error
     return log(status) unless @model
-    log("#{status} · #{count} · #{grades} · #{attempts}")
+    log("#{status} · #{count} · #{attempts}")
     log(times(clock))
     log("Resume with the same run_matrix command.") if result == :stopped
   end
@@ -135,8 +135,7 @@ class Dashboard
   def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   def state = @state == "RUNNING" && @wait_start ? "WAITING FOR QUOTA" : @state
   def done = @stats[:modes].sum
-  def count = "#{done}/#{@stats[:total]} · #{@stats[:total] - done} left"
-  def grades = "Confirmed #{@stats[:confirmed]} · Audit pending #{@stats[:pending]} · Unconfirmed #{@stats[:unconfirmed]}"
+  def count = "#{done}/#{@stats[:total]} graded · #{@stats[:total] - done} left"
   def attempts = "Retries #{@stats[:retries]} · Interruptions #{@stats[:interruptions]} · Errors #{@stats[:errors]}"
   def paint(s, color = 81) = "\e[38;5;#{color}m#{s}\e[0m"
   def title(s) = paint(s, 117)
@@ -190,7 +189,7 @@ class Dashboard
     header = width < label.size + state.size + 5 ? status : title(label.ljust(width - state.size - 2)) + status
     w = (width - 43).clamp(5, 38)
     lines = [header, "#{title("Overall Progress")}  #{bar(done, @stats[:total], w, 78)}  #{count}"]
-    lines << grades << attempts << times(now) if height >= 16
+    lines << attempts << times(now) if height >= 16
     if compact
       lines << @stats[:modes].each_with_index.map { |n, i| "M#{i + 1} #{n}" }.join("  ") if height >= 12
     else
