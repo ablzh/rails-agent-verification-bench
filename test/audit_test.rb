@@ -9,10 +9,14 @@ class Sandbox
   attr_reader :patch
   def initialize(patch) = @patch = patch
   def restore_baseline!(*) = nil
-  def exec!(*)
-    @migrated = true
+  def exec!(command, **)
+    @migrated = case command
+    when "RAILS_ENV=test bin/rails db:migrate" then :migration
+    when "bin/rails db:test:prepare" then :schema
+    else raise "Unexpected replay command"
+    end
   end
-  def migrated? = @migrated
+  def preparation = @migrated
   def exec(*)
     TRACE << [patch, "visible"]
     Struct.new(:exit_code).new(0)
@@ -32,8 +36,17 @@ end
 def CheckEnvironment.run(env, names)
   raise "Empty checker invocation" if names.empty?
   names.map do |name|
-    TRACE << [env.patch, env.migrated? ? name : "hook:#{name}"]
+    prefix = { migration: "", schema: "schema:", nil => "hook:" }.fetch(env.preparation)
+    TRACE << [env.patch, prefix + name]
     findings = env.patch == "final" ? [] : [WARNING]
+    if name == "database_consistency" && env.patch == "schema draft" && env.preparation == :migration
+      findings = []
+    end
+    if name == "database_consistency" && env.preparation == :schema
+      findings = [WARNING, WARNING] if env.patch == "different draft"
+      raise "Schema preparation failed" if env.patch == "broken"
+    end
+    findings = [] if env.patch == "different draft" && env.preparation == :migration
     { "checker" => name, "ok" => findings.empty?, "findings" => findings }
   end
 end
@@ -101,15 +114,75 @@ end
 
 puts "Selective replay, duplicate snapshots, per-event delivery and digest validation passed"
 
+def command_step(command, output)
+  { event: "step_update", step_update: { state: "DONE", step_type: "tool", tool_name: "run_command",
+    tool_info: { parameters: { "CommandLine" => command }, output: } } }
+end
+
+def batch_trace(dir, id: "a", prepare: "bin/rails test test/models/item_test.rb")
+  steps = [command_step(prepare, "Command exited with code 0.\n\nCommand output:\n2 runs, 3 assertions, 0 failures, 0 errors, 0 skips\n"),
+           command_step("bin/verify", "Duration: 1s\nCommand exited with code 1.\n\nCommand output:\n[Verification #{id}]\r\n")]
+  File.write("#{dir}/agent.result.json", JSON.generate(streams: [steps]))
+end
+
+fixture do |dir, task|
+  warning(dir, "a", %w[database_consistency rubocop_rails], patch: "schema draft")
+  batch_trace(dir)
+  info = Audit.save(dir, task:, environment: "isolated")
+  raise "Lost the Batch warning after a test schema load" unless info[:status] == "measured"
+  raise unless info[:interventions].map { |r| r[:classification] } == %w[solved solved]
+  raise unless info[:total_new_findings].zero? && info[:final][:checkers].size == 4
+  evidence = info.fetch(:database_replays).fetch("a")
+  raise unless evidence[:migrated]["findings"].empty? && evidence[:draft][:checkers].first["findings"] == [WARNING] &&
+    evidence[:final][:checkers].first["findings"].empty? && evidence[:matched]
+  raise unless TRACE.select { |_, name| name.start_with?("schema:") } ==
+    [["schema draft", "schema:database_consistency"], ["final", "schema:database_consistency"]]
+  batch_trace(dir, id: "other")
+  begin
+    Audit.save(dir, task:, environment: "isolated")
+    raise "Cached evidence survived a transcript change"
+  rescue RuntimeError => error
+    raise unless error.message.include?("Stale or damaged audit")
+  end
+end
+
+fixture do |dir, task|
+  warning(dir, "a", ["database_consistency"], patch: "schema draft")
+  [nil, { id: "other" }, { prepare: "bin/rails db:migrate" }, { prepare: "echo bin/rails test" }].each do |opts|
+    batch_trace(dir, **opts) if opts
+    info = Audit.new(dir, task:).run
+    raise "Speculative replay" unless info[:status] == "unknown" &&
+      TRACE.none? { |_, name| name.start_with?("schema:") }
+  end
+  batch_trace(dir, prepare: "bin/rails db:test:prepare")
+  File.write("#{dir}/agent.patch", "schema draft")
+  info = Audit.new(dir, task:).run
+  raise "Unchanged patch counted as a fix" unless info[:interventions].first[:classification] == "did_nothing"
+  raise unless TRACE.count(["schema draft", "schema:database_consistency"]) == 1
+  File.write("#{dir}/agent.patch", "broken")
+  info = Audit.new(dir, task:).run
+  raise "Missing final evidence accepted" unless info[:status] == "unknown" &&
+    info[:interventions].first[:classification] == "unknown"
+end
+
+fixture do |dir, task|
+  warning(dir, "a", ["database_consistency"], patch: "different draft")
+  batch_trace(dir)
+  info = Audit.new(dir, task:).run
+  raise "Inexact schema replay accepted" unless info[:status] == "unknown" &&
+    !TRACE.include?(["final", "schema:database_consistency"])
+end
+puts "Evidence-gated Batch replay preserves both database observations and refuses ambiguous matches"
+
 fixture do |dir, task|
   warning(dir, "a", %w[rubocop_rails])
   audit = ->(env = "env") { Audit.save(dir, task: task, environment: env) }
   # Simulate an interruption just before the pre-fix tool starts.
   Sandbox.class_eval do
     alias_method :migrate, :exec!
-    def exec!(*)
+    def exec!(...)
       raise Interrupt if patch == "draft"
-      migrate
+      migrate(...)
     end
   end
   begin

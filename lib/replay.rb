@@ -67,13 +67,14 @@ module Replay
     [{ "checker" => "rubocop_rails", "error" => e.message[0, 250] }]
   end
 
-  def checks(task, contents, names: CHECKERS)
+  def checks(task, contents, names: CHECKERS, from_schema: false)
     common = CHECKERS & names
     raise "Invalid replay selection" if names.empty? || (names - common - ["sorbet"]).any?
+    raise "Schema replay only applies to Database Consistency" if from_schema && names != ["database_consistency"]
     with_submission(task, contents) do |env, patch|
       patch.restore_baseline!(task.verifier.restore_paths)
       CheckEnvironment.install(env, task)
-      env.exec!("RAILS_ENV=test bin/rails db:migrate", timeout: 180)
+      env.exec!(from_schema ? "bin/rails db:test:prepare" : "RAILS_ENV=test bin/rails db:migrate", timeout: 180)
       results = common.empty? ? [] : CheckEnvironment.run(env, common)
       if names.include?("sorbet")
         begin

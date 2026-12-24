@@ -5,7 +5,7 @@ require_relative "series"
 
 # Private, per-trial evidence. Never share measurements across submissions.
 class AuditCheckpoint
-  INPUTS = %w[result.json agent.patch mode_meta.json evidence.json checks.json
+  INPUTS = %w[result.json agent.result.json agent.patch mode_meta.json evidence.json checks.json
               critic.json critic_initial.patch verify/events.jsonl verify/*.patch
               hooks/events.jsonl hooks/snapshots/*.patch].freeze
 
