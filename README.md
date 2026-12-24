@@ -6,7 +6,7 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 ## Independent study
 
-The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
+The [v1.0 protocol](docs/protocol-v1.0.md) fixes the main design before the first trial. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
 | Release | Question | Evidence |
 |---|---|---|
@@ -44,12 +44,19 @@ Use Git, curl, tar, a C toolchain, host Ruby **4.0.10** and Bundler **4.0.20**. 
 ```sh
 git clone https://github.com/ablzh/rails-agent-verification-bench.git
 cd rails-agent-verification-bench
+git switch --detach protocol-v1.0
 ruby -v
 bundle -v
 ruby repro/check.rb
 ```
 
-Use a checkout containing `repro/` and the `protocol-v1.0` tag. A shallow clone may need `git fetch origin tag protocol-v1.0`. [The tag](https://github.com/ablzh/rails-agent-verification-bench/tree/protocol-v1.0) preserves the original [protocol](docs/protocol-v1.0.md) and README. The installation instructions on this branch were added later. `repro/check.rb` verifies all 13 original checksums against the tagged files, including the original README. It also checks the current protocol documents and measured sources. To run `shasum -a 256 -c docs/protocol-v1.0.sha256` directly, use a checkout of the tag.
+Use the revised annotated tag `protocol-v1.0` dated 24 December 2026. The earlier tag at `b04d33b` describes the design before the pre-trial revision. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
+
+```sh
+git rev-parse protocol-v1.0
+shasum -a 256 docs/protocol-v1.0.sha256
+shasum -a 256 -c docs/protocol-v1.0.sha256
+```
 
 ### 2. Install the locked bundle and run offline tests
 
@@ -63,7 +70,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in smoke pipeline guards control dashboard critic browser_evidence matrix; do
+  for suite in smoke pipeline guards control dashboard critic browser_evidence audit storage_sensitivity matrix; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -117,7 +124,7 @@ bundle exec ruby bin/readiness --calibration work/calibration-ready
 
 Run these sequentially and stop on any error. The lifecycle probe tests a blocked destination through the allowlist. Calibration uses the empty and reference patches without model inference. Expect 20 valid empty submissions, 20 full-credit references and 179 passing checks on the references. For a build interrupted after one variant was loaded, repeat step 3 with a new prefix. Preserve any already prepared directories and choose fresh paths when repeating setup and calibration.
 
-The [prepared bench check](repro/bench.rb) compares the tasks, grading files, settings, Lemans code, harness and checker findings to a single SHA-256 derived from the original v1 environment after the freeze. It first validates each baseline against its own task and image. For cross-machine comparison it omits the local image and baseline IDs and sorts findings while retaining duplicates. It reads no trial results and writes no schedule.
+The [prepared bench check](repro/bench.rb) compares the tasks, grading files, settings, Lemans code, harness and checker findings to a single SHA-256 derived from the revised v1 environment. It first validates each baseline against its own task and image. For cross-machine comparison it omits the local image and baseline IDs and sorts findings while retaining duplicates. It reads no trial results and writes no schedule.
 
 A rebuild creates an independent environment. Image IDs can differ even when all the version and content checks pass. Keep each schedule with its own image IDs, host Ruby, baselines and results. Never rebind a frozen schedule to replacement images. A stable cloud model name cannot guarantee identical responses.
 
@@ -179,20 +186,30 @@ Changes under `bin/` or `lib/` change the series identity. Preserve the earlier 
 
 The controls require 20 scored empty patches at zero and 20 full-credit reference patches with all 179 hidden checks passing. A visible failure legitimately short-circuits hidden tests. A missing verifier or incomplete inventory after a visible pass invalidates grading. The pilot has one six-mode block in an independent directory. Its scores never enter the main comparison.
 
-The critic receives the ticket and complete proposed patch in a new sandbox. The transport uses agy's stream-JSON input, one user event per part. Each payload is at most 128,000 UTF-8 bytes. For larger reviews the same conversation receives ordered parts and is told to defer its verdict until the last one. All responses count towards the shared budget. Transcript checks require the full prompt, the requested model and zero tool calls. The initial session gets at most 75 minutes. The overall 90-minute budget includes the review and a single possible revision. Critic failures remain ungraded. Empty patches skip review. The original patch and revised patch are graded separately for the audit. The agent and reviewer have separate native usage records, and the main result includes both.
+The critic receives the ticket and complete proposed patch in a new sandbox. The transport uses agy's stream-JSON input, one user event per part. Each payload is at most 128,000 UTF-8 bytes. For larger reviews the same conversation receives ordered parts and is told to defer its verdict until the last one. All responses count towards the shared budget. Transcript checks require the full prompt, the requested model and zero tool calls. The initial session gets at most 75 minutes. The overall 90-minute budget includes the review and a single possible revision. Critic failures remain ungraded. Empty patches skip review. The audit grades a different draft separately. It verifies the SHA-256 of the archived draft before reusing the primary grade for an identical submission. The agent and reviewer have separate native usage records, and the main result includes both.
 
 ## Main study
 
 ### Before the first main result
 
-If you already have a frozen schedule and private protocol archive, preserve them and skip this one-time initialization.
+If you already have the revised bound schedule and private protocol archive, preserve them and skip this one-time initialization. Changes to the harness produce a new series ID. Never edit or rebind an existing schedule. The pre-revision series, supplement, controls and pilots remain historical records with their original identities.
 
-Use the following procedure only after separate authorization. Start with a clean committed revision. Archive that revision privately, including this analysis plan, `docs/research-plan.md`, `bin/analyze`, the blind rubric, schema, evidence rules and seed-295 selection code. The following one-time offline commands create the initial schedule and preserve the controls without reading any trials. Keep the files under `work/` private.
+Use the following procedure only after separate authorization. Start with a clean committed revision. The archive excludes the generated protocol JSON and checksum lists to avoid circular references. Archive that revision privately, including this analysis plan, `docs/research-plan.md`, `bin/analyze`, the blind rubric, schema, evidence rules and seed-295 selection code. The following one-time offline commands create the initial schedule and preserve the controls without reading any trials. Keep the files under `work/` private.
 
 ```sh
 bundle exec ruby bin/run_matrix --dry-run --no-quota-check
+bundle exec ruby -r./lib/series -e '
+  path = "work/schedule.json"
+  File.open(path + ".lock", "a") do |lock|
+    abort "Schedule in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+    plan = Results.read(path)
+    abort "Expected a new study" if plan["pilot"] || plan["inputs"] || plan["total"] != 360
+    Series.bind!(plan, path, Lemans::Config.load_file("work/bench-ready"), "work/matrix-runs")
+  end
+'
 git rev-parse HEAD > work/protocol-revision.txt
-git archive --format=tar HEAD > work/protocol.tar
+git archive --format=tar HEAD -- . ':(exclude)docs/protocol-v1.0.json' \
+  ':(exclude)docs/protocol-v1.0*.sha256' > work/protocol.tar
 bundle exec ruby -r./analysis/blind_review/batch -e '
   plan = JSON.parse(File.read("work/schedule.json"))
   roles = BlindReview.assignment(plan, "main")
@@ -210,7 +227,7 @@ Run `bundle exec ruby bin/run_matrix --main` in an open terminal. Repeat that co
 
 Press **Ctrl+C** once or run `bundle exec ruby bin/run_matrix --stop` in a second terminal. For a custom schedule, supply the same `--schedule PATH`. A stop wakes quota waits and retry delays immediately. An in-flight preflight finishes cleanup. A reserved attempt finishes the solver, any internal critique and revision, grading, artifact writes and CSV export. A stop never schedules a retry. The caller waits for cleanup and release of the schedule lock. Only a clean exit acknowledges **STOPPED SAFELY**. A stopped run needs an explicit restart. A second invocation cannot take over the same lock.
 
-The dashboard counts unique cells with a first grade, including scored timeouts and provisional browser results. Confirmed grades follow the CSV inclusion rule. Audit pending counts Selenium cells awaiting their second grade. Unconfirmed covers disagreement or unavailable confirmation. The mean uses recorded durations of first-graded cells. Active and quota wait clocks cover this invocation, including quota retry delays in wait time. The agent clock shows elapsed shared budget, never evidence of model activity. Phase names follow observed transitions only. The panel updates at most once per second and counts down quota waits every 30 seconds. No live score or comparative performance is displayed.
+The dashboard counts each cell once at its first valid grade, including scored timeouts and all four browser tickets. Errors, interruptions and retries are shown separately. The mean uses recorded durations of graded cells. Active and quota wait clocks cover this invocation, including quota retry delays in wait time. The agent clock shows elapsed shared budget, never evidence of model activity. Phase names follow observed transitions only. The panel updates at most once per second and counts down quota waits every 30 seconds. No live score or comparative performance is displayed.
 
 The schedule groups six modes within each task and repetition, shuffled with seed 295. Resume checks identity against the task files, profile, image IDs, CLI, model, harness and checker baselines. Every attempt has its own directory. `attempt.json` reserves it. After the worker returns, `saved.json` records the trial ID and SHA-256 digests of the result and any saved patch. A missing receipt, partial write, changed input, duplicate or ambiguous outcome stops execution. Preserve the whole directory and inspect it privately before recovery. Never delete or hand-edit attempts to force a retry.
 
@@ -229,9 +246,24 @@ Reconcile all attempts and missing measurements. Preserve the bound schedule, pr
 
 The authoritative session data lives in `agent.result.json` and `critic_session.json`. The solver writes the first call to `agent.log` and the revision to `revision.log`. The session verifier exports `solver.events.jsonl`, `critic.events.jsonl` and `revision.events.jsonl` where applicable. It checks every response model, conversation continuity, usage totals, event hashes and the reviewed patch.
 
-Run calibration, browser probes, other Docker tests and model inference sequentially. The four Selenium tasks showed intermittent failures on known reference patches. Their grades are provisional until audit. For **every** submission on those tasks, audit runs the full visible and hidden grading path once more in a fresh sandbox. The audit checkpoints the measured second grade in `repeat_grade.json` with the trial ID and patch digest so a later audit failure cannot resample it. The primary analysis requires agreement on visible status, individual check results and reward. Report disagreements and missing confirmations as ungraded, keeping both observed rewards in the CSV. Do not choose the higher score or retry the solver. The two recorded grades also support a sensitivity analysis using first grades only. A technical pilot on a single task cannot measure failure rates across all tasks.
+### Grading, audit and sensitivity analyses
 
-The audit checks the final patch on a newly prepared task, migrates the DB, and reruns the four common checkers. For account rollout it separately runs the three upstream live-data checks. Type mode also regenerates the final DSL and reruns Sorbet. The audit replays each distinct pre-fix snapshot against visible tests, verifies its digest and looks for proof of delivery. It independently reruns the checker on each pre-fix snapshot and requires a match for every reported finding. A non-reproducible alert marks the audit incomplete. The beyond-green subset requires green visible tests beforehand and a resolved finding with a positive final score. Unknown evidence stays unknown. Prose objections require human review even when scores improve. Test weakening and suppression flags are heuristics. Policy scores depend on protected paths and recorded blocks, and stay blank without evidence. The hooks cover configured file calls and synchronous shell changes to selected Ruby files. Unobserved or asynchronous edits can escape detection.
+Run calibration, browser probes, other Docker tests and model inference sequentially. Use the first valid verifier result for every ticket. A technical error before grading permits verification of the same archived patch. A valid zero, partial score or pass is final. Browser delays can affect single grades. `bin/analyze` prints the primary comparison of all 20 tickets and a sensitivity comparison excluding the four Selenium tickets (16 tickets and 48 trials per mode). Both use the same CSV.
+
+The [storage cursor supplement](docs/protocol-v1.0-addendum-01.md) prescribes one additional offline grade only for isolated failures matching the specified UUID signature and source exclusions. Run it after the primary export on the registered installation. Its outputs are separate, and it never changes the primary result. A replication has a different series identity and cannot write results under that registration.
+
+```sh
+bundle exec ruby analysis/storage_sensitivity.rb --plan
+bundle exec ruby analysis/storage_sensitivity.rb --run
+```
+
+The audit starts with the four common checkers on each graded final patch after database migration. Mode 3 regenerates the final DSL and runs Sorbet as well. The three account migration outcomes come from the original hidden checks. A visible failure leaves those checks unrun. The standalone rollout probe in `test/replay_test.rb` is for setup diagnostics only.
+
+The audit verifies each snapshot digest, runs the visible suite on distinct pre-fix patches and reproduces only the checks that raised alerts. The same patch in the same trial and execution context can reuse a measurement. Hook and batch results stay separate. Each event still requires its own delivery evidence and a match for all reported findings. The beyond-green subset requires passing visible tests before the fix, a resolved finding and a positive final score. A prose objection needs human review even after a score increase.
+
+To resume an interrupted audit, run the same `bin/audit` command. It reuses completed reports and successful measurements saved in `audit-progress.json`. An input or checksum mismatch stops reuse. Preserve the evidence and investigate before continuing. Never clear a checkpoint to obtain a different result. Review incomplete audits before reporting.
+
+We record successful guide reads, verification calls, hook events, delivery evidence, subsequent edits and remaining warnings. Missing evidence stays unknown. A delivered warning can remain unresolved for many reasons. We cannot infer intent from a transcript. Test weakening and suppression flags are heuristics. Policy scores depend on protected paths and recorded blocks. The hooks cover configured file calls and synchronous shell changes to selected Ruby files. Unobserved or asynchronous edits can escape detection.
 
 ## Interpretation fixed before the main study
 

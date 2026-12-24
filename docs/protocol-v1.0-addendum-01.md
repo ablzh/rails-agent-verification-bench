@@ -2,7 +2,7 @@
 
 **24 December 2026 UTC · Stage 1 · 0 of 360 main trials started at registration**
 
-This prospective supplement to the [original protocol](protocol-v1.0.md) asks how much one known timing failure could change the comparison of verification modes. The [original manifest](protocol-v1.0.json), tag `protocol-v1.0` (commit `b04d33b17c5bcc27658e6a6ddbebed23af825a4d`), main schedule and all primary decisions stand. The primary result takes precedence in every comparison.
+This supplement to the [revised v1.0 protocol](protocol-v1.0.md) asks how much one known timing failure could change the comparison of verification modes. The first registration is preserved at Git commit `17197c07895ecf71222d3d06d5124ff89d3ff80a`. On 24 December 2026, with no main results available, we removed the dependency on a second browser grade to match the revised primary rule. The selection criteria, one-recheck limit and original observations remain unchanged.
 
 ## Evidence available before registration
 
@@ -16,7 +16,7 @@ A separate offline rehearsal of the supplement used the original failed referenc
 
 ## What stays fixed
 
-We retain the task text, environment patches, reference solutions and hidden tests of [Rails Foundation Stage 2](https://github.com/rails/ai-evals/blob/5d79e25c7493e3518949c0dfbdd8f9d0ff8dca3f/methodology.md#grading), built by Evil Martians. We retain the original visible test and the v1.0 harness, including its existing browser synchronization. No diagnostic delay enters the benchmark. A visible failure still earns zero on that grading pass. The four Selenium tasks still require the two original grades to agree for primary confirmation.
+We retain the task text, environment patches, reference solutions and hidden tests of [Rails Foundation Stage 2](https://github.com/rails/ai-evals/blob/5d79e25c7493e3518949c0dfbdd8f9d0ff8dca3f/methodology.md#grading), built by Evil Martians. We retain the original visible test and the v1.0 harness, including its existing browser synchronization. No diagnostic delay enters the benchmark. A visible failure still earns zero on that grading pass. The first valid grade fixes the primary outcome for every ticket.
 
 The supplement runs after the main audit and final export. It cannot start a solver, change its patch or consume model quota. It contributes no new scheduled cells, retries, tokens or agent time to the study. It leaves calibration, pilots, the selection of later review cases and their scores untouched.
 
@@ -43,15 +43,11 @@ For each eligible cell, run the full v1.0 verifier once in a fresh, network-disa
 | Same isolated UUID inversion recurs | Leave the supplemental reward missing. |
 | Interruption, technical error or incomplete replay evidence | Leave the supplemental reward missing. The one opportunity has been spent. |
 
-**Browser safeguard.** The four Selenium tasks already receive a second grade during the mandatory v1.0 audit, even after a pass. The two grades measure repeatability. They cannot identify the cause of a disagreement. This rule can withhold confirmation from a working solution after a browser delay. The original first-grade-only analysis remains separate. If a first grade qualifies here, compare the one additional grade with the previously stored audit grade. Require matching visible status, every hidden check and reward. Any disagreement or unavailable confirmation leaves the supplemental grade missing. Never take the better score or a majority vote.
-
-For example, suppose the first grade is zero after the storage failure and the browser audit gives full credit. The primary result remains unconfirmed. A separate replay with the same complete pass as the audit counts as one success in this sensitivity analysis only. A different outcome leaves it unconfirmed.
-
-An audit-only failure cannot trigger a replay. The frozen browser checkpoint records status, checks and reward without the assertion log required for attribution. This limits detection to the first scored grade. An incidental failure seen only by the agent during development also falls outside this analysis.
+**Browser tickets.** Apply the same eligibility and recheck rules to all tickets. For example, if the original grade is zero after the qualifying failure and the single recheck passes all checks, the primary score stays zero and the supplemental score is 1.00. No second browser observation is requested. A failure seen only during development or audit cannot trigger this analysis.
 
 ## Reporting and interpretation
 
-Keep all 360 scheduled cells, including all 60 per mode. Missing rewards stay blank and contribute zero confirmed successes. Reuse the [frozen analysis](../bin/analyze) for both sets of results, including the original task order, paired repetitions, five baseline contrasts, Holm correction and 10,000 bootstrap draws with seed 295. Report the number of signatures, exclusions, rechecks and unconfirmed cases per mode, plus the change in confirmed successes and contrasts. Show both analyses even if nothing changed. Keep the original claims and statistical decisions primary. The supplemental comparisons describe sensitivity to one identified failure mechanism.
+Keep all 360 scheduled cells, including all 60 per mode. Missing rewards stay blank and contribute zero confirmed successes. Reuse the [frozen analysis](../bin/analyze) for both sets of results, including the original task order, paired repetitions, five baseline contrasts, Holm correction and 10,000 bootstrap draws with seed 295. Report the number of signatures, exclusions, rechecks and unresolved cases per mode, plus the change in confirmed successes and contrasts. Show both analyses even if nothing changed. Keep the original claims and statistical decisions primary. The supplemental comparisons describe sensitivity to one identified failure mechanism.
 
 ## Operational record
 
@@ -61,13 +57,13 @@ Run the following command once **after** session verification, audit and the fin
 bundle exec ruby analysis/storage_sensitivity.rb --run
 ```
 
-Run it from the repository root on the original private v1.0 installation. The optional `--plan` flag in place of `--run` checks eligibility without Docker or writes. The tool requires the original bound schedule, a first scored grade for each cell, audit records and a matching `work/runs.csv`. The primary browser outcome can still be unconfirmed. Run the audit and this analysis sequentially.
+Run it from the repository root on the private installation for the revised v1.0 series. The optional `--plan` flag in place of `--run` checks eligibility without Docker or writes. The tool requires the bound schedule in the revised manifest, a first scored grade for each cell, audit records and a matching `work/runs.csv`. Run the audit and this analysis sequentially.
 
 The [analysis command](../analysis/storage_sensitivity.rb) creates a private `work/storage-sensitivity-v1/` directory. `selection.json` fixes all decisions and input digests before any recheck. Each eligible cell has a reservation written before grading and a receipt with evidence digests on completion. Rerunning the command reuses recorded measurements. A reservation without a receipt counts as interrupted. Preserve this directory with the original archive. Never delete a reservation to retry a measurement.
 
 - `report.md` compares the two sets of results by mode.
 - `summary.json` includes counts, score summaries, contrasts, intervals and sensitivity bounds.
-- `cells.csv` records first, audit, primary, recheck and sensitivity results separately. Its scope is `storage_sensitivity`. Keep the ledger, raw logs and individual records private.
+- `cells.csv` records primary, recheck and sensitivity results separately. Its scope is `storage_sensitivity`. Keep the ledger, raw logs and individual records private.
 
 Verify the [separate checksum list](protocol-v1.0-addendum-01.sha256) and test the supplement on synthetic data without running a model or starting the main study.
 

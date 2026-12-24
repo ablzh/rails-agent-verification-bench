@@ -7,7 +7,7 @@ require "yaml"
 module Repro
   ROOT = File.expand_path("..", __dir__)
   TAG = "protocol-v1.0"
-  COMMIT = "b04d33b17c5bcc27658e6a6ddbebed23af825a4d"
+  COMMIT = "refs/tags/#{TAG}^{commit}"
   INPUTS = %w[bin lib docker modes Gemfile Gemfile.lock versions.yml].freeze
   module_function
 
@@ -24,20 +24,21 @@ module Repro
   end
 
   def check!
-    raise "Unexpected protocol tag" unless git(ROOT, "rev-parse", "#{TAG}^{commit}").strip == COMMIT
     list = "docs/protocol-v1.0.sha256"
     sums = git(ROOT, "show", "#{COMMIT}:#{list}")
+    message = git(ROOT, "cat-file", "tag", "refs/tags/#{TAG}")
+    raise "Unexpected protocol tag" unless message.lines.map(&:strip).include?(Digest::SHA256.hexdigest(sums))
     raise "Changed checksum list" unless File.binread(File.join(ROOT, list)) == sums
-    sums.each_line do |line|
+    files = sums.lines.map do |line|
       sha, path = line.split
-      original = git(ROOT, "show", "#{COMMIT}:#{path}")
-      raise "Invalid tagged #{path}" unless Digest::SHA256.hexdigest(original) == sha
-      # The live README contains installation instructions added after the freeze.
-      next if path == "README.md"
-      raise "Changed #{path}" unless Digest::SHA256.file(File.join(ROOT, path)).hexdigest == sha
+      file = File.join(ROOT, path)
+      raise "Changed #{path}" unless !File.symlink?(file) && Digest::SHA256.file(file).hexdigest == sha
+      path
     end
-    unchanged!(ROOT, COMMIT, INPUTS)
-    puts "#{TAG}: #{sums.lines.size} tagged checksums OK, series sources unchanged"
+    expected = git(ROOT, "ls-tree", "-r", "--name-only", COMMIT).lines(chomp: true) - [list]
+    raise "Incomplete checksum list" unless files.sort == expected.sort
+    unchanged!(ROOT, COMMIT, INPUTS + files)
+    puts "#{TAG} verified against #{files.size} checksums and the annotated tag"
     YAML.safe_load_file(File.join(ROOT, "versions.yml"))
   end
 

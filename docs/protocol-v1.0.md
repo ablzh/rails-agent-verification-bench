@@ -7,20 +7,42 @@ Which checks help an agent solve more Rails tickets? We will give one agent
 solves each ticket, which checks it uses and how much time and how many
 tokens it spends per confirmed solution.
 
-The design was frozen on **22 December 2026 at 23:51:56 UTC**, with **0 of 360**
-main trials completed. This document brings together the [research plan](research-plan.md),
-[operating rules](../README.md#main-study) and [frozen manifest](protocol-v1.0.json).
-An earlier technical pilot exposed a possible rollback risk. We exclude every
-pilot result from the main comparisons.
+We revised and froze **v1.0 on 24 December 2026 UTC, before any of the
+360 main trials began**. The [manifest](protocol-v1.0.json) records the exact
+time, source revision and series identifier. The [research plan](research-plan.md)
+and [operating instructions](../README.md#main-study) accompany this protocol.
+
+### Pre-trial revision record
+
+The first freeze was on 22 December 2026 at 23:51:56 UTC. The original
+protocol is preserved at Git commit `b04d33b17c5bcc27658e6a6ddbebed23af825a4d`
+and the original storage supplement at `17197c07895ecf71222d3d06d5124ff89d3ff80a`.
+The local backup tags are `protocol-v1.0-original` and
+`protocol-v1.0-before-revision`, respectively.
+
+Before this revision we had seen technical pilots and calibration data,
+including a possible migration rollback risk, browser timing failures and a
+storage cursor failure. We had seen no main patch, grade or mode comparison.
+We exclude every pilot and calibration result from the main estimates.
+
+We removed the second browser grade and agreement requirement to follow the
+[upstream grading procedure](https://github.com/rails/ai-evals/blob/5d79e25c7493e3518949c0dfbdd8f9d0ff8dca3f/methodology.md#grading)
+more closely. Requiring another pass could withhold a valid success after a
+timing failure. We also removed duplicate audit work described below.
+The task order, prompts, tool assignments, model, budgets, grader, images,
+statistical comparisons and control sample remain fixed. The changed harness
+has its own series identifier. All earlier evidence keeps its original identity.
 
 ## What counts as a solution?
 
-The primary measure is the **number of confirmed positive scores divided by
-60 scheduled trials per mode**. A score above zero counts as a solution.
-Full credit (`1.00`) is a separate outcome. Three additional confirmed solutions
+The primary measure is the **number of solved trials divided by 60 scheduled
+trials per mode**. A trial counts as solved when its first valid grade is
+positive. Throughout this record, a confirmed solution means a scored
+submission with a positive reward. It requires no second pass.
+Full credit (`1.00`) is a separate outcome. Three additional solutions
 change a mode's rate by five percentage points.
 
-A missing or unconfirmed grade stays in the denominator and contributes no
+A missing grade stays in the denominator and contributes no
 confirmed success. Its numerical score stays blank. For each mode we will also
 report graded and missing counts, the success rate among graded trials, full
 credit and the mean score. To give each observed ticket equal weight, we first
@@ -62,6 +84,9 @@ all 20 reference patches, with all 179 hidden checks passing on the references.
 The verifier applies each submitted patch in a fresh offline environment.
 Visible tests run first. A visible test failure ends grading with zero credit.
 After a visible pass, grading requires the complete set of hidden checks.
+The first valid grade of the submitted patch is final for all 20 tickets.
+This includes zero and partial credit. We never retry a valid grade to
+improve it. A technical failure before a valid grade can trigger a retry.
 
 | Event | Treatment |
 | --- | --- |
@@ -74,12 +99,27 @@ After a visible pass, grading requires the complete set of hidden checks.
 The limit is three retries per scheduled trial across restarts. Each attempt
 has its own record. Retries never add observations to the denominator.
 
-**Four tickets use Selenium.** Their first grades are provisional. During audit
-we grade each submission once more in a fresh environment. Confirmation requires
-agreement on visible status, individual check results and reward. We keep both
-grades. Disagreement or missing confirmation leaves the trial ungraded. We
-also report sensitivity analyses using first grades alone and excluding all
-four browser tickets.
+**Four tickets use Selenium.** We grade each submission once under the
+same rule as all other tickets. The existing wait for the drop destination
+on `ft-card-drop-settled-landing` remains in the verifier. A stalled render
+that produces the timeout marker is a verifier error. Ordinary browser test
+failures count under the normal scoring rules. A single observation cannot
+distinguish a real regression from an intermittent test failure.
+
+### Sensitivity analyses
+
+1. Recompute the five comparisons without the four tickets marked
+   `browser: true` in the [task list](../modes/strata.yml). Use the same
+   paired design and calculations on 16 tickets, 48 trials per mode and 288
+   in total. This uses only the primary CSV and requires no extra grading.
+2. Apply the [storage cursor rule](protocol-v1.0-addendum-01.md) to the
+   full sample. A narrowly defined, isolated UUID ordering failure can
+   trigger one offline recheck of the submitted patch. The original zero
+   remains in the primary analysis. All four browser tickets follow this
+   same rule. Successful solutions never qualify for this recheck.
+
+Report both analyses separately from the primary result. Neither changes the
+primary statistical decisions or which solutions proceed to later research.
 
 ## How will we compare the modes?
 
@@ -99,13 +139,30 @@ set and agent. The provider may change the model behind a stable identifier.
 
 ### Behavior, audit and cost
 
-We track guide reads, verification timing, delivered diagnostics, later edits,
-test changes and type coverage. When we cannot verify that feedback reached
-the agent, we record delivery as unknown. These measures are descriptive.
+We record guide reads supported by the transcript, verification calls and
+timing, hook events and errors, delivery IDs, subsequent edits, test changes
+and type coverage. We distinguish an available tool, an observed invocation
+and delivery of a specific warning. Missing evidence leaves exposure unknown.
+A warning that remains after delivery cannot establish the agent's intent.
+We retain all assigned trials in the primary comparison.
 
-The audit compares warnings with the ticket's initial state, replays saved
-snapshots and checks what the agent saw before a fix. In mode 6 we compare
-initial and final grades. A warning alone cannot establish a defect.
+The offline audit runs Database Consistency, ArchSpec, selected RuboCop Rails
+checks and Brakeman on every graded final patch in a fresh environment.
+We count new warnings relative to the ticket baseline. Mode 3 also regenerates
+the type definitions and runs Sorbet. Warnings alone cannot establish defects.
+
+- For account rollout, read the three migration and rollback results from
+  the original hidden checks. If visible tests failed, record them as unrun.
+- For each pre-fix snapshot, verify the patch digest and check the visible
+  suite. Reproduce only the tools that issued alerts. Reuse measurements of
+  identical content in the same trial and execution context. Evaluate delivery
+  and the full set of reported findings separately for each event.
+- In mode 6, grade a distinct initial patch separately. If its verified
+  SHA-256 matches the submitted patch, use the primary grade for both and
+  record that the code did not change. Critic objections require manual review.
+- On resumption, reuse completed measurements only when the recorded
+  evidence and environment still match. Preserve incomplete evidence and
+  investigate mismatches. The audit never changes the primary reward.
 
 We report agent time, steps, token counts (input, output, cached and thinking)
 and effort per confirmed solution. Mode 6 includes critic and revision usage.
@@ -131,14 +188,17 @@ based on results.
 
 ## How to verify this record
 
-The frozen benchmark source is commit `46d1a292e427b2d97dad3fd3d328d6dfca27386d`.
-The [manifest](protocol-v1.0.json) records the series identifier and SHA-256
-digests of the private inputs. The [checksum list](protocol-v1.0.sha256)
-covers this document, the manifest and its public source files.
+The annotated Git tag `protocol-v1.0` identifies the revised protocol.
+The [manifest](protocol-v1.0.json) records the benchmark source commit and
+SHA-256 digests of the private inputs. The private source archive contains
+the tree of that commit except the generated protocol JSON and checksum lists.
+The [checksum list](protocol-v1.0.sha256)
+covers every other tracked file at the tag, including the storage supplement.
 
 Run this check from the repository root at the revision containing this document.
 
 ```sh
+ruby repro/check.rb
 shasum -a 256 -c docs/protocol-v1.0.sha256
 ```
 

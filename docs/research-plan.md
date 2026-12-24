@@ -18,7 +18,7 @@ This independent project uses one coding agent on one Rails application. It will
 
 Run the pinned Fizzy revision, 20 Rails Stage 2 tickets, `gemini-helium-xhigh`, six [mode configurations](../README.md#the-6-verification-modes) and three repetitions. Shuffle the six modes within each task and repetition using seed 295. This gives 360 scheduled cells, 60 per mode. Keep the original 90-minute shared solver budget and grading protocol. The internal critic in mode 6 can request a revision before submission. It is part of the measured workflow.
 
-Follow the [main study procedure](../README.md#main-study). Verify sessions and models, audit stored submissions, regenerate the final CSV and analyze it. Account for every scheduled cell and reconcile interruptions, verifier retries and unconfirmed outcomes. Retain both grades on the four Selenium tasks. Report disagreements as ungraded, with sensitivity analyses using first grades alone and excluding those tasks.
+Follow the [revised v1.0 protocol](protocol-v1.0.md) and [main study procedure](../README.md#main-study). Verify sessions and models, audit stored submissions, regenerate the final CSV and analyze it. Reconcile every trial, interruption and verifier retry. Count the first valid grade on all 20 tickets, including the four Selenium tickets. Report a separate comparison excluding those four tickets (48 trials per mode). The [storage cursor analysis](protocol-v1.0-addendum-01.md) uses the full schedule and leaves primary grades intact.
 
 | Question | Measures |
 |---|---|
