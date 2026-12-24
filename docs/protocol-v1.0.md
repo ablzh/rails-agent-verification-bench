@@ -33,6 +33,16 @@ The task order, prompts, tool assignments, model, budgets, grader, images,
 statistical comparisons and control sample remain fixed. The changed harness
 has its own series identifier. All earlier evidence keeps its original identity.
 
+Later on 24 December, still at **0 of 360**, a simulated CLI stall showed
+that a request blocked by quota could reach the deadline without a final
+error and leave a partial patch eligible for grading. We added the timeout
+rule below before collecting data. The simulation establishes a failure
+path in the runner. It cannot tell us how often the service stalls.
+The previous registration at `45dfa9c7bd3af950133122fd52eb3cd546196502`
+is preserved under `protocol-v1.0-before-timeout`, together with its original
+checksums. The trial order, budgets, grading criteria and statistical
+comparisons remain unchanged.
+
 ## What counts as a solution?
 
 The primary measure is the **number of solved trials divided by 60 scheduled
@@ -90,7 +100,7 @@ improve it. A technical failure before a valid grade can trigger a retry.
 
 | Event | Treatment |
 | --- | --- |
-| Agent timeout with a valid grade | Keep the grade for the submitted work. |
+| Ordinary agent timeout with a valid grade | Keep the grade for the submitted work. |
 | Confirmed quota exhaustion during a trial | Preserve the interruption, artifacts and available usage. Recheck both quota windows and retry the same trial from scratch when capacity returns. |
 | Verifier error | Regrade the same archived patch in a fresh environment. |
 | Critic failure | Keep the trial ungraded. |
@@ -98,6 +108,43 @@ improve it. A technical failure before a valid grade can trigger a retry.
 
 The limit is three retries per scheduled trial across restarts. Each attempt
 has its own record. Retries never add observations to the denominator.
+
+### Quota at a deadline
+
+We decide whether a timed-out attempt may proceed **before grading**, without
+using the patch quality or any test result. A final CLI error explicitly
+rejecting the request for exhausted quota already triggers the interruption
+rule above. For each solver, critic or revision timeout, we also check both
+subscription windows once and inspect the current CLI invocation. We apply
+the following rules in order.
+
+1. **Confirmed interruption.** An explicit quota rejection in a CLI diagnostic
+   and at least one empty window together qualify. Save the attempt without
+   grading. After both windows recover, restart the same ticket, mode and
+   repetition in a fresh environment with a new 90-minute budget. This
+   includes the whole mode 6 workflow if the critic or revision was interrupted.
+2. **Ordinary timeout.** Both windows still have capacity, neither reset time
+   from the preflight has passed, and the session records an agent timeout
+   without any quota or throttling signal. Apply the existing phase rules.
+   A solver handoff can proceed to the critic. A critic timeout remains a
+   review failure. A submitted patch can earn any valid grade, including zero.
+3. **Ambiguous interruption.** Otherwise preserve the evidence and stop before
+   grading or retrying. This includes an empty window alone, missing or stale
+   readings, a generic throttle and conflicting evidence. A reset can conceal
+   earlier exhaustion. A zero balance can also follow a successful final request.
+   Resuming the schedule alone cannot clear an unresolved attempt.
+
+The runner recognizes explicit exhaustion in CLI error, warning or retry
+events and standalone diagnostic lines. Text inside prompts, assistant
+messages and tool results cannot authorize a retry. The private record
+`timeout_quota.json` contains each affected phase, its preflight windows,
+the time and result of the new check, the signal category and the decision.
+We retain the available session, logs, patch and usage with the attempt.
+If evidence cannot resolve an interruption, document any adjudication
+before proceeding, without consulting a grade. The checks do not extend
+the shared budget of a running attempt.
+
+### Browser grading
 
 **Four tickets use Selenium.** We grade each submission once under the
 same rule as all other tickets. The existing wait for the drop destination

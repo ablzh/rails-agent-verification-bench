@@ -50,7 +50,7 @@ bundle -v
 ruby repro/check.rb
 ```
 
-Use the revised annotated tag `protocol-v1.0` dated 24 December 2026. The earlier tag at `b04d33b` describes the design before the pre-trial revision. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
+Use the revised annotated tag `protocol-v1.0` dated 24 December 2026, including the [timeout rule](docs/protocol-v1.0.md#quota-at-a-deadline). The preceding version at `45dfa9c` is preserved as `protocol-v1.0-before-timeout`. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
 
 ```sh
 git rev-parse protocol-v1.0
@@ -70,7 +70,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in smoke pipeline guards control dashboard critic browser_evidence audit storage_sensitivity matrix; do
+  for suite in smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -232,6 +232,18 @@ The dashboard counts each cell once at its first valid grade, including scored t
 The schedule groups six modes within each task and repetition, shuffled with seed 295. Resume checks identity against the task files, profile, image IDs, CLI, model, harness and checker baselines. Every attempt has its own directory. `attempt.json` reserves it. After the worker returns, `saved.json` records the trial ID and SHA-256 digests of the result and any saved patch. A missing receipt, partial write, changed input, duplicate or ambiguous outcome stops execution. Preserve the whole directory and inspect it privately before recovery. Never delete or hand-edit attempts to force a retry.
 
 The agent, internal critic and revision require native subscription OAuth, the pinned CLI and [credit fallback disabled](https://antigravity.google/docs/cli/credits/) via `useG1Credits: false`. The runner removes API-key routes from the solver environment. Independently verify the account's billing settings before live use. Local flags cannot certify the provider's billing. A preflight checks both Gemini remaining percentages and reset times before each new solver attempt. The default reserve is zero. Unknown or stale data stops execution. At zero, wait for the latest exhausted window to reset plus one minute, then recheck both. An explicit mid-trial quota rejection keeps available usage and artifacts ungraded. After a one-minute delay, check quota again and retry that cell from scratch. An ambiguous throttle stops for investigation. Verifier errors retry only the same archived patch, without another solver or quota call. The shared limit is three retries per cell across restarts. Regrade token columns stay blank in the attempts CSV.
+
+#### If a timeout occurs
+
+The runner checks `agy usage` once more for each solver, critic or revision timeout, before grading or moving to the next phase. Successful calls and verifier-only retries do not trigger this check.
+
+| What the runner sees at the deadline | What happens next |
+| --- | --- |
+| Explicit CLI exhaustion diagnostic and at least one empty quota window | Preserve the ungraded attempt. Wait for capacity and start the same ticket, mode and repetition from scratch with a fresh 90 minutes, subject to the shared retry limit. |
+| Ordinary timeout with both windows positive, no reset crossed and no throttling signal | Keep the existing deadline and grading rules. A critic failure remains ungraded. |
+| Zero balance alone, an unavailable reading, a possible reset or other inconclusive evidence | Stop ungraded. Restarting the command leaves the attempt blocked. |
+
+For an ambiguous stop, preserve the attempt directory. Inspect `timeout_quota.json` and the relevant private log (`agent.log`, `critic.log` or `revision.log`) against the [protocol](docs/protocol-v1.0.md#quota-at-a-deadline). The receipt in `saved.json` includes a SHA-256 digest of the timeout record. Document the evidence and any deviation before continuing. Do not delete attempts, edit receipts or rerun a graded solution. A normal quota wait is safe to interrupt with Ctrl+C and resume later.
 
 ### After completing the series
 
