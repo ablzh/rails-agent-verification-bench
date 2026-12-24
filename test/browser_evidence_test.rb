@@ -9,7 +9,10 @@ require_relative "../lib/audit"
 def Replay.checks(*)
   { status: "measured", checkers: Replay::CHECKERS.map { |name| { "checker" => name, "findings" => [], "ok" => true } } }
 end
-def Replay.grade(*) = raise("Unexpected extra grade")
+def Replay.grade(_task, patch)
+  raise "Regraded an unchanged submission" unless patch == "earlier"
+  { status: "measured", reward: 0.0, visible_exit: 1, checks: nil }
+end
 
 def trial(name)
   Dir.mktmpdir do |dir|
@@ -42,3 +45,26 @@ trial("ft-account-id-rollout") do |dir, task|
   raise unless info.dig(:legacy, :status) == "not_run" && info[:status] == "measured"
 end
 puts "Browser and rollout audits use the primary grade and preserve the common checks"
+
+trial("critic") do |dir, task|
+  File.write("#{dir}/checks.json", JSON.generate(checks: { "result" => "pass" }))
+  write_review = lambda do |patch, verdict|
+    File.write("#{dir}/critic_initial.patch", patch)
+    File.write("#{dir}/critic.json", JSON.generate(patch_sha256: Digest::SHA256.hexdigest(patch), verdict: verdict))
+  end
+  %w[approved objections].each do |verdict|
+    write_review.call("synthetic", verdict)
+    info = Audit.new(dir, task:).run
+    raise unless info[:critic_patch_changed] == false && info[:critic_initial_reward] == 1.0
+    raise unless info.dig(:critic_initial, :checks) == { "result" => "pass" }
+    raise unless info.dig(:critic_initial, :source) == "primary"
+    raise if verdict == "objections" && info[:interventions].first[:classification] != "manual_review"
+  end
+  File.write("#{dir}/critic_initial.patch", "tampered")
+  info = Audit.new(dir, task:).run
+  raise "Corrupt critic patch accepted" unless info[:status] == "unknown" && info[:critic_initial_reward].nil?
+  write_review.call("earlier", "objections")
+  info = Audit.new(dir, task:).run
+  raise unless info.values_at(:critic_patch_changed, :critic_initial_reward, :critic_final_reward) == [true, 0.0, 1.0]
+end
+puts "Critic comparison respects verified patch identity and keeps manual review independent"

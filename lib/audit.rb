@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "results"
+require_relative "audit_checkpoint"
 require_relative "replay"
 require_relative "../modes/checks/findings"
 
@@ -11,13 +11,21 @@ class Audit
   ASSERTS = /\b(?:assert|refute)[a-z_]*\b/
   MOCKS = /\b(?:stubs?|mocks?|expects|expect_any_instance_of|allow_any_instance_of|stub_any_instance|instance_double|double)\b/
 
-  def initialize(dir, task: nil)
+  def self.save(dir, task:, environment:)
+    raise "Missing audit environment" unless !!task == !!environment
+    checkpoint = AuditCheckpoint.new(dir, environment)
+    checkpoint.run { new(dir, task: task, checkpoint: checkpoint).run }
+  end
+
+  def initialize(dir, task: nil, checkpoint: nil)
+    @checkpoint = checkpoint
     @dir = dir
     @task = task
     @meta = Results.read("#{dir}/mode_meta.json")
     @result = Results.read("#{dir}/result.json")
     @critic = Results.read("#{dir}/critic.json")
-    @cache = {}
+    @visible_results = {}
+    @scans = {}
   end
 
   def self.static(patch)
@@ -64,9 +72,14 @@ class Audit
       @task.digest != @result["task_digest"] || @task.config.digest != @result["profile_digest"])
     @silencing = info[:silencing_flags].any? || Array(@meta["tampered_files"]).any?
     @visible = Results.read("#{@dir}/evidence.json")["visible_exit"]
-    final = @task ? Replay.checks(@task, patch, sorbet: @meta["mode_number"] == 3) : { status: "not_run" }
+    names = @meta["mode_number"] == 3 ? Replay::CHECKERS + ["sorbet"] : Replay::CHECKERS
+    final = measure("final") { Replay.checks(@task, patch, names: names) }
     @checks = Array(final[:checkers]).to_h { |r| [r["checker"], r] }
     info.merge!(status: final[:status], final: final, trial: @result["trial"], patch_sha256: Digest::SHA256.hexdigest(patch))
+    @scans[[info[:patch_sha256], false]] = @checks.dup
+    if [0, 1].include?(@visible)
+      @visible_results[info[:patch_sha256]] = { status: "measured", visible_exit: @visible, source: "primary" }
+    end
     if final[:status] == "measured"
       info[:total_new_findings] = Replay::CHECKERS.sum { |name| @checks.fetch(name).fetch("findings").size }
     end
@@ -74,16 +87,17 @@ class Audit
       info[:legacy] = @visible == 0 ? Replay.rollout(Results.read("#{@dir}/checks.json").fetch("checks")) : { status: "not_run" }
     end
     info[:interventions] = interventions
-    if @task && info[:interventions].any? { |e| !e[:reproduced] }
+    if @task && info[:interventions].any? { |e| !e[:reproduced] || e.dig(:pre, :status) != "measured" }
       info[:status] = "unknown"
       info[:error] = "One or more alerts could not be reproduced on their original snapshot"
     end
-    if File.file?("#{@dir}/critic_initial.patch")
-      initial = before("critic_initial.patch", @critic["patch_sha256"], grade: true)
+    if File.file?("#{@dir}/critic_initial.patch") || @critic["verdict"]
+      initial = critic_grade(info[:patch_sha256])
+      info[:status] = "unknown" if @task && initial[:status] != "measured"
       info[:critic_initial] = initial
       info[:critic_initial_reward] = initial[:reward]
       info[:critic_final_reward] = @result["reward"]
-      info[:critic_patch_changed] = @critic["patch_sha256"] != info[:patch_sha256]
+      info[:critic_patch_changed] = @critic["patch_sha256"] != info[:patch_sha256] if initial[:status] == "measured"
       if @critic["verdict"] == "objections"
         # A score change alone cannot establish that a prose objection was resolved.
         info[:interventions] << { source: "critic", pre: initial,
@@ -93,32 +107,59 @@ class Audit
     info
   end
 
-  def before(rel, expected, grade: false)
+  private
+
+  def measure(key, &block)
     return { status: "not_run" } unless @task
-    path = File.join(@dir, rel)
-    return { status: "unknown", error: "missing snapshot" } unless File.file?(path) && !File.symlink?(path)
-    patch = File.binread(path)
-    return { status: "unknown", error: "snapshot digest mismatch" } unless Digest::SHA256.hexdigest(patch) == expected
-    @cache[[expected, grade]] ||= grade ? Replay.grade(@task, patch) : Replay.visible(@task, patch)
+    @checkpoint ? @checkpoint.measure(key, &block) : yield
   end
 
-  # Compare the entire multiset of reported alerts with a fresh scan of
-  # the captured patch. A plausible-looking message is insufficient.
-  def reproduce(rel, expected, groups, hook: false)
-    return false unless @task && groups.any? && groups.values.all? { |v| v && v.any? && v.none?(&:nil?) }
+  def snapshot(rel, expected)
     path = File.join(@dir, rel)
-    return false unless File.file?(path) && !File.symlink?(path)
+    return unless File.file?(path) && !File.symlink?(path)
     patch = File.binread(path)
-    return false unless Digest::SHA256.hexdigest(patch) == expected
-    rows = if hook
-      Replay.hook_findings(@task, patch)
-    else
-      Replay.checks(@task, patch, sorbet: groups.key?("sorbet"))[:checkers]
+    patch if Digest::SHA256.hexdigest(patch) == expected
+  end
+
+  def critic_grade(final_digest)
+    return { status: "not_run" } unless @task
+    digest = @critic["patch_sha256"]
+    initial = snapshot("critic_initial.patch", digest)
+    return { status: "unknown", error: "missing or damaged critic patch" } unless initial
+    return measure("critic") { Replay.grade(@task, initial) } unless digest == final_digest
+
+    # A second observation of identical code cannot measure a revision.
+    checks = Results.read("#{@dir}/checks.json").fetch("checks") if @visible == 0
+    { status: "measured", source: "primary", reward: @result.fetch("reward"), visible_exit: @visible, checks: checks }
+  end
+
+  # A measurement is shared only within this trial and execution context.
+  # Check each snapshot file and each alert separately, even on a cache hit.
+  def replay_alert(rel, digest, groups, hook: false)
+    return [{ status: "not_run" }, false] unless @task
+    patch = snapshot(rel, digest)
+    return [{ status: "unknown", error: "missing or damaged snapshot" }, false] unless patch
+    pre = @visible_results[digest] ||= measure("visible/#{digest}") { Replay.visible(@task, patch) }
+    return [pre, false] if groups.empty? || groups.values.any? { |v| !v || v.empty? || v.include?(nil) }
+
+    scans = @scans[[digest, hook]] ||= {}
+    missing = groups.keys - scans.keys
+    if missing.any?
+      scan = if hook
+        measure("hook/#{digest}") do
+          rows = Replay.hook_findings(@task, patch)
+          { status: rows.any? { |r| r["error"] } ? "unknown" : "measured", checkers: rows }
+        end
+      else
+        measure("verify/#{digest}/#{missing.sort.join(",")}") { Replay.checks(@task, patch, names: missing) }
+      end
+      Array(scan[:checkers]).each { |row| scans[row.fetch("checker")] = row }
     end
-    groups.all? do |name, findings|
-      check = Array(rows).find { |r| r["checker"] == name }
+    matched = groups.all? do |name, findings|
+      check = scans[name]
       check && !check["error"] && Findings.subtract(findings, check.fetch("findings")).empty?
     end
+    [pre, matched]
   end
 
   def interventions
@@ -127,19 +168,17 @@ class Audit
       next unless e["event"] == "diagnostic_generated"
       id = e.fetch("diag_id")
       raise "Bad diagnostic ID" unless id.match?(/\A[\w-]+\z/)
-      pre = before("hooks/snapshots/#{id}.patch", e["patch_sha256"])
       confirmed = Array(@meta["delivered_ids"]).include?(id)
       findings = e.fetch("findings", [nil])
-      matched = reproduce("hooks/snapshots/#{id}.patch", e["patch_sha256"], { "rubocop_rails" => findings }, hook: true)
+      pre, matched = replay_alert("hooks/snapshots/#{id}.patch", e["patch_sha256"], { "rubocop_rails" => findings }, hook: true)
       findings.each { |f| rows << classify("hook", id, "rubocop_rails", f, pre, confirmed, matched) }
     end
     Results.events("#{@dir}/verify/events.jsonl").each do |e|
       next if e["ok"]
       id = e.fetch("snapshot_id")
       raise "Bad verification ID" unless id.match?(/\A[\w-]+\z/)
-      pre = before("verify/#{id}.patch", e["patch_sha256"])
       failed = e.fetch("checkers").reject { |c| c["ok"] }
-      matched = reproduce("verify/#{id}.patch", e["patch_sha256"], failed.to_h { |c| c.values_at("checker", "findings") })
+      pre, matched = replay_alert("verify/#{id}.patch", e["patch_sha256"], failed.to_h { |c| c.values_at("checker", "findings") })
       failed.each do |c|
         findings = c["findings"]
         findings = [nil] if findings.nil? || findings.empty? || c["error"]

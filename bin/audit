@@ -14,7 +14,12 @@ OptionParser.new do |o|
   o.on("--no-docker") { docker = false }
 end.parse!
 target = ARGV.fetch(0)
-tasks = Lemans::Config.load_file(bench).tasks.to_h { |task| [task.name, task] } if docker
+if docker
+  config = Lemans::Config.load_file(bench)
+  tasks = config.tasks.to_h { |task| [task.name, task] }
+  # Hash the actual harness, task files, baselines, runtime and images once.
+  environment = Series.inputs(config, { "model" => Series::VERSIONS.dig("runtime", "model") }).fetch("series")
+end
 paths = Dir.glob(File.join(target, "**", "result.json"))
 abort "No trial found" if paths.empty?
 errors = 0
@@ -22,15 +27,13 @@ paths.each do |path|
   dir = File.dirname(path)
   result = Results.read(path)
   next unless result.dig("outcome", "scored")
-  out = "#{dir}/audit.json"
-  abort "Refusing to replace full audit" if !docker && File.file?(out) && Results.read(out)["status"] != "not_run"
   begin
-    info = Audit.new(dir, task: tasks&.fetch(result["task"])).run
+    info = Audit.save(dir, task: tasks&.fetch(result["task"]), environment: environment)
   rescue StandardError => e
-    info = { status: "unknown", error: "#{e.class}: #{e.message[0, 250]}" }
+    warn "#{result["trial"]} audit failed (#{e.class}): #{e.message[0, 250]}"
+    errors += 1
+    next
   end
-  File.write("#{out}.tmp", JSON.pretty_generate(info))
-  File.rename("#{out}.tmp", out)
   puts "#{result["trial"]} #{info[:status]} findings=#{info[:total_new_findings].inspect} interventions=#{info[:interventions]&.size}"
   errors += 1 if info[:status] == "unknown"
 end

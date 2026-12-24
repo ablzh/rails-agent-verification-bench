@@ -67,13 +67,15 @@ module Replay
     [{ "checker" => "rubocop_rails", "error" => e.message[0, 250] }]
   end
 
-  def checks(task, contents, sorbet: false)
+  def checks(task, contents, names: CHECKERS)
+    common = CHECKERS & names
+    raise "Invalid replay selection" if names.empty? || (names - common - ["sorbet"]).any?
     with_submission(task, contents) do |env, patch|
       patch.restore_baseline!(task.verifier.restore_paths)
       CheckEnvironment.install(env, task)
       env.exec!("RAILS_ENV=test bin/rails db:migrate", timeout: 180)
-      results = CheckEnvironment.run(env, CHECKERS)
-      if sorbet
+      results = common.empty? ? [] : CheckEnvironment.run(env, common)
+      if names.include?("sorbet")
         begin
           CheckEnvironment.types(env)
           results.concat(CheckEnvironment.run(env, ["sorbet"]))
