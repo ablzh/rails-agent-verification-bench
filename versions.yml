@@ -15,11 +15,7 @@ runtime:
   ruby: "3.4.8"
   agy_cli: "1.6.1"
   agy_linux_arm64_sha256: c32b066ef5848426612943928e3c75d1fff754600c35257762bde95b56461110
-  model: "gemini-helium-xhigh"
-  model_pricing_per_1m_usd:
-    input: 1.50
-    output: 7.50
-    cached: 0.075
+  model: "gemini-helium-high"
   trial_timeout_minutes: 90
   mode6_handoff_minutes: 75
   hook_timeout_seconds: 60

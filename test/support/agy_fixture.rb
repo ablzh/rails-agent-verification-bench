@@ -4,7 +4,7 @@ require "bundler/setup"
 ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"] = File.expand_path(__FILE__) # credential-free test
 require_relative "../../lib/series"
 ID = "12345678-1234-1234-1234-123456789012"
-MODEL = "gemini-helium-xhigh"
+MODEL = "gemini-helium-high"
 Receipt = Struct.new(:output, :duration, :exit_code) do
   def success? = exit_code == 0
   def open_output
@@ -68,6 +68,7 @@ class InMemoryRunner
     return Receipt.new("", 0, 0) unless command.include?("agy --mode")
     kind = command.include?("lemans-critic") ? :critic : (command.include?("--conversation") ? :revision : :initial)
     argv = Shellwords.split(command.split(" && ").last)
+    raise "Wrong model for #{kind}" unless argv.count("--model") == 1 && argv.fetch(argv.index("--model") + 1) == MODEL
     settings = JSON.parse(argv.fetch(argv.index("--settings") + 1))
     raise "Credit fallback" unless settings["useG1Credits"] == false
     raise "Wrong workspace policy" unless settings["allowNonWorkspaceAccess"] == (kind != :critic)

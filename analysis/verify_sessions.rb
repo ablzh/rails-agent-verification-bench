@@ -3,10 +3,18 @@
 
 # Derive per-call machine logs from the pinned native records. Lemans has
 # a single agent.log slot, so a resumed session needs a second log name.
-require "digest"
-require "json"
+require "bundler/setup"
+require_relative "../lib/series"
 
-root = ARGV.fetch(0)
+root = File.expand_path(ARGV.fetch(0))
+expected_model = Series::MODEL
+if File.basename(root) == "runs"
+  plan = Results.read(File.join(File.dirname(root), "schedule.json"))
+  if plan["pilot"]
+    Series.validate_model!(plan)
+    expected_model = plan.fetch("model")
+  end
+end
 paths = Dir.glob("#{root}/**/result.json")
 abort "No results" if paths.empty?
 read = ->(dir, name) { JSON.parse(File.read(File.join(dir, name))) }
@@ -28,6 +36,7 @@ paths.each do |file|
   dir = File.dirname(file)
   r = read.call(dir, "result.json")
   next unless r.dig("outcome", "scored")
+  raise "Unexpected model for this series" unless r.fetch("model") == expected_model
   main = read.call(dir, "agent.result.json")
   meta = read.call(dir, "mode_meta.json")
   reviewer = File.exist?("#{dir}/critic_session.json") && read.call(dir, "critic_session.json")
@@ -58,7 +67,7 @@ paths.each do |file|
   responses = sessions.flat_map do |s|
     [s, *s.fetch("subagents", {}).values].flat_map { |c| c.fetch("transcript").select { |t| t["type"] == "PLANNER_RESPONSE" } }
   end
-  raise "Wrong response model" unless responses.map { |t| t["model"] }.uniq == [r.fetch("model")]
+  raise "Wrong response model" unless responses.map { |t| t["model"] }.uniq == [expected_model]
   raise "Wrong step count" unless responses.size == r.dig("usage", "steps")
   %w[steps input_tokens output_tokens cached_tokens thinking_tokens].each do |field|
     parts = sessions.map { |s| s.fetch("usage")[field] }

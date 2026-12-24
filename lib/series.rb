@@ -36,6 +36,7 @@ module Series
 
   ROOT = VerificationModes::ROOT
   VERSIONS = YAML.safe_load_file(File.join(ROOT, "versions.yml"))
+  MODEL = VERSIONS.fetch("runtime").fetch("model")
   module_function
 
   def files(root, globs)
@@ -47,7 +48,7 @@ module Series
   end
 
   def validate_model!(plan)
-    return if plan["model"] == VERSIONS.dig("runtime", "model")
+    return if plan["model"] == MODEL
     cells = plan.fetch("cells", [])
     return if plan["model"] == "gemini-helium-low" && plan["pilot"] &&
       plan["reps"] == 1 && plan["total"] == 6 &&

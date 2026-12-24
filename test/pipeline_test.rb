@@ -18,10 +18,20 @@ Dir.mktmpdir do |tmp|
   root = "#{tmp}/runs"
   csv = "#{tmp}/runs.csv"
   args = ["bin/run_matrix", "--schedule", plan, "--runs-dir", root, "--csv", csv, "--no-quota-check"]
+  %w[gemini-helium-xhigh gemini-helium-low].each do |wrong|
+    cli(*args, "--dry-run", "--model", wrong, success: false)
+    raise "Wrong model wrote a schedule" if File.exist?(plan)
+  end
   cli(*args, "--dry-run")
+  raise "Wrong default" unless JSON.parse(File.read(plan))["model"] == "gemini-helium-high"
   pilot = ["bin/run_matrix", "--pilot", "ft-card-reactions", "--output", "#{tmp}/pilot"]
   cli(*pilot, "--no-quota-check", "--dry-run")
   block = JSON.parse(File.read("#{tmp}/pilot/schedule.json"))
+  raise "Default pilot effort changed" unless block["model"] == "gemini-helium-high"
+  low = ["bin/run_matrix", "--pilot", "ft-card-reactions", "--output", "#{tmp}/low", "--no-quota-check", "--dry-run"]
+  cli(*low, "--model", "gemini-helium-xhigh", success: false)
+  cli(*low, "--model", "gemini-helium-low")
+  cli(*low, success: false)
   raise "Pilot leaked into main plan" unless block["cells"].size == 6 &&
     block["cells"].map { |c| c["mode_num"] }.sort == (1..6).to_a &&
     block["cells"].all? { |c| c["task"] == "ft-card-reactions" && c["rep"] == 1 }
@@ -34,7 +44,7 @@ Dir.mktmpdir do |tmp|
     dir = [root, "r#{cell["rep"]}", cell["task"], cell["mode"], "trial"].join("/")
     FileUtils.mkdir_p(dir)
     ungraded = cell["task"] == "ft-card-reactions" && cell["rep"] == 1 && cell["mode_num"] == 3
-    result = { trial: cell["cell_id"], task: cell["task"], agent: cell["mode"], model: "gemini-helium-xhigh",
+    result = { trial: cell["cell_id"], task: cell["task"], agent: cell["mode"], model: "gemini-helium-high",
                reward: ungraded ? nil : (cell["task"] == "ft-card-reactions" ? 0.7 : 1.0),
                outcome: { name: ungraded ? "verifier_error" : "completed", scored: !ungraded },
                phases: [{ name: "agent", duration: 100.0 * cell["mode_num"] }] }
@@ -56,4 +66,29 @@ Dir.mktmpdir do |tmp|
   File.open(csv, "a") { |f| f << CSV.generate_line(rows[0].fields) }
   cli("bin/analyze", csv, success: false)
   puts "Pipeline tests passed"
+end
+
+Dir.mktmpdir do |tmp|
+  dir = "#{tmp}/matrix-runs"
+  Dir.mkdir(dir)
+  model = "gemini-helium-high"
+  usage = { steps: 1, input_tokens: 20, output_tokens: 5, cached_tokens: 12, thinking_tokens: 3 }
+  record = { model:, trial: "sample", agent: "mode1-baseline", usage:, outcome: { scored: true } }
+  native = { conversation_id: "s1", usage:, streams: [[{ event: "init", conversation_id: "s1" },
+    { event: "result", result: { status: "SUCCESS", conversation_id: "s1" } }]],
+    transcript: [{ type: "PLANNER_RESPONSE", model: }] }
+  write = ->(name, data) { File.write("#{dir}/#{name}.json", JSON.generate(data)) }
+  write.call("result", record)
+  write.call("mode_meta", { thinking_tokens: 3 })
+  write.call("agent.result", native)
+  verify = ["analysis/verify_sessions.rb", dir]
+  raise unless JSON.parse(cli(*verify)).fetch("model") == model
+  %w[gemini-helium-low gemini-helium-xhigh].each do |other|
+    write.call("result", record)
+    write.call("agent.result", native.merge(transcript: [{ type: "PLANNER_RESPONSE", model: other }]))
+    raise unless cli(*verify, success: false).include?("Wrong response model")
+    write.call("result", record.merge(model: other))
+    raise unless cli(*verify, success: false).include?("Unexpected model for this series")
+  end
+  puts "Main session checks reject wrong effort even when both records agree"
 end

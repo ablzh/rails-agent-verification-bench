@@ -22,7 +22,7 @@ options = {
   runs_dir: File.join(ROOT, "work/matrix-runs"),
   schedule: File.join(ROOT, "work/schedule.json"),
   csv_out: File.join(ROOT, "work/runs.csv"),
-  model: VERSIONS.dig("runtime", "model") || "gemini-helium-xhigh",
+  model: VERSIONS.fetch("runtime").fetch("model"),
   reps: Integer(VERSIONS.dig("runtime", "repetitions_per_cell") || 3),
   seed: Integer(VERSIONS.dig("runtime", "bootstrap_seed") || 295),
 
@@ -70,7 +70,10 @@ if options[:pilot] || options[:output]
   path = options[:output]
   options.merge!(schedule: "#{path}/schedule.json", runs_dir: "#{path}/runs", csv_out: "#{path}/runs.csv", reps: 1)
 end
-abort "Main series requires the protocol model" if !options[:pilot] && options[:model] != VERSIONS.dig("runtime", "model")
+unless options[:model] == VERSIONS.fetch("runtime").fetch("model")
+  abort "Main series requires the protocol model" unless options[:pilot]
+  abort "Unsupported pilot model" unless options[:model] == "gemini-helium-low"
+end
 abort "Invalid quota threshold" unless options[:min_quota].between?(0, 99)
 abort "Invalid repetitions" unless options[:reps].positive?
 abort "Invalid repetition" if options[:only_rep] && !options[:only_rep].between?(1, options[:reps])

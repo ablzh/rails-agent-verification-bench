@@ -84,7 +84,9 @@ puts "Ambiguous throttles and invalid or duplicate Gemini windows rejected"
 pilot = { "pilot" => "ft-card-reactions", "model" => "gemini-helium-low", "reps" => 1, "total" => 6,
   "cells" => (1..6).map { |n| { "rep" => 1, "task" => "ft-card-reactions", "mode_num" => n } } }
 Series.validate_model!(pilot)
-Series.validate_model!("model" => "gemini-helium-xhigh")
+Series.validate_model!("model" => "gemini-helium-high")
+refused(/Wrong model/) { Series.validate_model!("model" => "gemini-helium-xhigh") }
+refused(/Wrong model/) { Series.validate_model!("model" => "gemini-helium-low") }
 refused(/Wrong model/) { Series.validate_model!(pilot.except("pilot")) }
 refused(/Wrong model/) { Series.validate_model!(pilot.merge("reps" => 3, "total" => 360)) }
 refused(/Wrong model/) { Series.validate_model!(pilot.merge("cells" => pilot["cells"].first(5))) }

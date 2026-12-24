@@ -118,7 +118,8 @@ module StorageSensitivity
     raise "Different frozen schedule" unless digest(schedule) == expected
     plan = Results.read(schedule)
     config = Lemans::Config.load_file("#{WORK}/bench-ready")
-    raise "Wrong or changed v1.0 inputs" unless !plan["pilot"] && plan["model"] == "gemini-helium-xhigh" &&
+    raise "Wrong or changed v1.0 inputs" unless !plan["pilot"] && plan["model"] == Series::MODEL &&
+      plan["model"] == manifest.fetch("model") &&
       plan.fetch("cells").size == 360 && plan.dig("inputs", "series") == manifest.fetch("series") &&
       Series.inputs(config, plan) == plan.fetch("inputs")
     tasks = config.tasks.to_h { |task| [task.name, task] }

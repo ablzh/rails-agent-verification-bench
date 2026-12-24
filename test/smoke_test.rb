@@ -162,7 +162,7 @@ Dir.mktmpdir("matrix-audit-smoke") do |tmp|
   tdir = File.join(runs_dir, "r#{cell['rep']}", cell["task"], cell["mode"], "t1")
   FileUtils.mkdir_p(File.join(tdir, "hooks"))
   File.write(File.join(tdir, "result.json"), JSON.generate(
-    trial: "t1", task: cell["task"], agent: cell["mode"], model: "gemini-helium-xhigh",
+    trial: "t1", task: cell["task"], agent: cell["mode"], model: "gemini-helium-high",
     reward: 1.0, outcome: { name: "completed", scored: true }, duration: 120.0,
     phases: [{ name: "agent", duration: 100.0 }, { name: "verifier", duration: 20.0 }],
     usage: { input_tokens: 1_000_000, output_tokens: 50_000, cached_tokens: 900_000, steps: 20, estimated_cost_usd: nil, billed_cost_usd: 0.0 }

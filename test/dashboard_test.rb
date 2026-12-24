@@ -14,7 +14,7 @@ class Screen < StringIO
 end
 
 def sample(view)
-  view.event(:history, model: "gemini-helium-xhigh", total: 360, modes: [19, 19, 19, 18, 19, 18],
+  view.event(:history, model: "gemini-helium-high", total: 360, modes: [19, 19, 19, 18, 19, 18],
              retries: 3, interruptions: 2, errors: 1, seconds: 112 * 810)
   view.event(:trial, task: "ft-card-reactions", mode: 6, rep: 1, attempt: 2, action: "quota")
   view.event(:phase, phase: "checking")
@@ -30,7 +30,7 @@ view = Dashboard.new(enabled: true, budget: 5400, io: screen)
 sample(view)
 view.refresh
 out = screen.string.gsub(/\e\[[0-9;?]*[a-zA-Z]/, "")
-%w[RUNNING Overall Verification Current Gemini Recent 112/360 19/60 graded 248 ft-card-reactions Critic 3%].each do |part|
+%w[RUNNING Overall Verification Current Gemini Recent 112/360 19/60 graded 248 ft-card-reactions Critic 3% gemini-helium-high].each do |part|
   raise "Missing #{part} in #{out}" unless out.include?(part)
 end
 raise if out.include?("Audit pending")

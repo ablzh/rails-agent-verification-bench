@@ -14,7 +14,8 @@ end
 
 versions = Repro.check!
 runtime = versions.fetch("runtime")
-raise "Protocol model changed" unless runtime.fetch("model") == "gemini-helium-xhigh"
+raise "Protocol model changed" unless runtime.fetch("model") == "gemini-helium-high" &&
+  JSON.parse(File.read(File.join(Repro::ROOT, "docs/protocol-v1.0.json"))).fetch("model") == runtime.fetch("model")
 raise "Wrong agy release" unless Repro::AGY_URL.include?("/#{runtime.fetch('agy_cli')}-")
 raise "Missing archive digest" unless Repro::AGY_ARCHIVE.match?(/\A[a-f0-9]{64}\z/)
 
