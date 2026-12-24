@@ -67,6 +67,15 @@ identity. We kept the trial order, tasks, tool assignments, prompts,
 budgets, grader, statistical comparisons and control sample unchanged.
 Earlier pilots retain their original model, measurements and identifiers.
 
+During this validation, two offline audits of the same archived mode 6
+draft from the Low pilot returned different grades (0.70 and 0.00). The
+visible suite failed on the second observation. The draft audit retained
+the exit status but did not identify the failing test. We cannot attribute
+the discrepancy to a specific cause. The submitted patch kept its original
+grade of 1.00. We exclude both draft observations from the main results.
+This illustrates why a change in grade alone cannot establish the effect
+of a critic's suggestion.
+
 ## What counts as a solution?
 
 The primary measure is the **number of solved trials divided by 60 scheduled
