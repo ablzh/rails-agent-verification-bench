@@ -25,6 +25,7 @@ end
 
 TRACE = []
 WARNING = Findings.entry("Example", "app/models/item.rb", 42, "Example warning")
+OTHER = Findings.entry("Other", "test/models/item_test.rb", 9, "Unrelated warning")
 def Replay.with_submission(task, contents)
   env = Sandbox.new(contents)
   yield env, env
@@ -39,11 +40,15 @@ def CheckEnvironment.run(env, names)
     prefix = { migration: "", schema: "schema:", nil => "hook:" }.fetch(env.preparation)
     TRACE << [env.patch, prefix + name]
     findings = env.patch == "final" ? [] : [WARNING]
+    findings = [OTHER] if env.patch == "other warning"
+    findings = [WARNING, OTHER] if env.patch == "two warnings"
+    findings = [WARNING.merge("line" => 51)] if env.patch == "moved warning"
     if name == "database_consistency" && env.patch == "schema draft" && env.preparation == :migration
       findings = []
     end
     if name == "database_consistency" && env.preparation == :schema
       findings = [WARNING, WARNING] if env.patch == "different draft"
+      findings = [OTHER] if env.patch == "migration only"
       raise "Schema preparation failed" if env.patch == "broken"
     end
     findings = [] if env.patch == "different draft" && env.preparation == :migration
@@ -68,14 +73,14 @@ def fixture(mode = 4)
   end
 end
 
-def warning(dir, id, names, patch: "draft", hook: false)
+def warning(dir, id, names, patch: "draft", hook: false, findings: [WARNING])
   fields = { patch_sha256: Digest::SHA256.hexdigest(patch) }
   if hook
     file = "hooks/snapshots/#{id}.patch"
-    event = fields.merge(event: "diagnostic_generated", diag_id: id, findings: [WARNING])
+    event = fields.merge(event: "diagnostic_generated", diag_id: id, findings:)
   else
     file = "verify/#{id}.patch"
-    failed = names.map { |name| { checker: name, ok: false, findings: [WARNING] } }
+    failed = names.map { |name| { checker: name, ok: false, findings: } }
     event = fields.merge(snapshot_id: id, ok: false, checkers: failed, unchanged_during_check: true)
   end
   File.write("#{dir}/#{file}", patch)
@@ -109,10 +114,50 @@ fixture(5) do |dir, task|
   %w[hook1 hook2].each { |id| warning(dir, id, [], hook: true) }
   rows = Audit.new(dir, task:).run[:interventions]
   raise unless rows.map { |r| r[:classification] } == %w[solved unknown]
+  raise unless rows.map { |r| r[:finding_cleared] } == [true, nil]
   raise TRACE.inspect unless TRACE.count(["draft", "hook:rubocop_rails"]) == 1 && TRACE.count(["draft", "visible"]) == 1
 end
 
 puts "Selective replay, duplicate snapshots, per-event delivery and digest validation passed"
+
+# A separate warning from the same tool must not hide the original fix.
+{ 3 => "sorbet", 4 => "database_consistency", 5 => "rubocop_rails" }.each do |mode, checker|
+  fixture(mode) do |dir, task|
+    warning(dir, mode == 5 ? "hook1" : "a", [checker], hook: mode == 5)
+    File.write("#{dir}/agent.patch", "other warning")
+    info = Audit.new(dir, task:).run
+    row = info.fetch(:interventions).fetch(0)
+    raise "Mode #{mode} lost a fix" unless row[:classification] == "solved" && row[:beyond_green]
+    raise unless row.values_at(:finding_cleared, :checker_clean, :trial_solved) == [true, false, true]
+    raise "Changed final scan" unless info[:total_new_findings] == 4
+  end
+
+  fixture(mode) do |dir, task|
+    warning(dir, mode == 5 ? "hook1" : "a", [checker], hook: mode == 5,
+            patch: "two warnings", findings: [WARNING, OTHER])
+    File.write("#{dir}/agent.patch", "moved warning")
+    rows = Audit.new(dir, task:).run.fetch(:interventions)
+    raise "Counted a line move as a fix" unless rows.map { |r| r[:classification] } == %w[did_nothing solved]
+    raise unless rows.map { |r| r[:finding_cleared] } == [false, true] && rows.none? { |r| r[:checker_clean] }
+  end
+end
+
+fixture(5) do |dir, task|
+  warning(dir, "hook1", [], hook: true)
+  row = -> { Audit.new(dir, task:).run.fetch(:interventions).first }
+  result = Results.read("#{dir}/result.json")
+  File.write("#{dir}/result.json", JSON.generate(result.merge("reward" => 0.0)))
+  raise "Finding clearance changed a grade" unless row.call.values_at(:finding_cleared, :checker_clean,
+    :trial_solved, :classification, :beyond_green) == [true, true, false, "unresolved", false]
+  File.write("#{dir}/evidence.json", JSON.generate(visible_exit: 1))
+  raise unless row.call.values_at(:classification, :beyond_green) == ["broke", false]
+  File.write("#{dir}/evidence.json", JSON.generate(visible_exit: 0))
+  File.write("#{dir}/result.json", JSON.generate(result))
+  meta = Results.read("#{dir}/mode_meta.json")
+  File.write("#{dir}/mode_meta.json", JSON.generate(meta.merge("tampered_files" => ["config"])))
+  raise "Suppression counted as clearance" unless row.call.values_at(:classification, :finding_cleared) == ["silenced", nil]
+end
+puts "Finding clearance, final checker status and trial success are separate for Hooks, Batch and Sorbet"
 
 def command_step(command, output)
   { event: "step_update", step_update: { state: "DONE", step_type: "tool", tool_name: "run_command",
@@ -158,11 +203,18 @@ fixture do |dir, task|
   File.write("#{dir}/agent.patch", "schema draft")
   info = Audit.new(dir, task:).run
   raise "Unchanged patch counted as a fix" unless info[:interventions].first[:classification] == "did_nothing"
+  raise unless info[:interventions].first.values_at(:finding_cleared, :checker_clean) == [false, false]
   raise unless TRACE.count(["schema draft", "schema:database_consistency"]) == 1
+  File.write("#{dir}/agent.patch", "migration only")
+  row = Audit.new(dir, task:).run[:interventions].first
+  raise "Ignored a match in the migrated database" unless row[:finding_cleared] == false
+  File.write("#{dir}/agent.patch", "other warning")
+  row = Audit.new(dir, task:).run[:interventions].first
+  raise unless row.values_at(:classification, :finding_cleared, :checker_clean) == ["solved", true, false]
   File.write("#{dir}/agent.patch", "broken")
   info = Audit.new(dir, task:).run
   raise "Missing final evidence accepted" unless info[:status] == "unknown" &&
-    info[:interventions].first[:classification] == "unknown"
+    info[:interventions].first.values_at(:classification, :finding_cleared) == ["unknown", nil]
 end
 
 fixture do |dir, task|
