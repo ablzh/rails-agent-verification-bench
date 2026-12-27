@@ -65,6 +65,9 @@ module Repro
   # Never send work/, host credentials, ticket text, solutions or tests.
   def dockerfile(upstream, runtime)
     app = File.read(File.join(upstream, "docker/fizzy/Dockerfile"))
+    # Use the bundled BuildKit frontend. A floating dockerfile:1 would
+    # contact the registry before the first pinned stage is even resolved.
+    app.sub!(/\A# syntax=.*\n/, "")
     app.sub!(/^FROM .*$/, "FROM #{RUBY_IMAGE} AS app")
     app["RUN apt-get update -qq"] = <<~'SH'.strip if ENV["REPRO_SNAPSHOT"] == "1"
       RUN cp /etc/apt/sources.list.d/debian.sources /tmp/original.sources && \
