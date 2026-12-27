@@ -91,18 +91,8 @@ module Findings
       errors = "#{e.message} #{err[0, 350]}".strip
       fresh = []
     end
-    # Raw Sorbet output contains the old diagnostics too. When any were
-    # removed, render only the surviving, structured messages.
-    show_output = override || name == "tapioca_dsl" || (name == "sorbet" && found&.size == fresh.size)
     duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).round(3)
     { "checker" => name, "ok" => errors.nil? && fresh.empty?, "exit_code" => status.exitstatus,
-      "duration_s" => duration, "error" => errors, "findings" => fresh,
-      "output" => (text[0, 4000] if show_output) }.compact
-  end
-
-  def describe(result)
-    return result["error"] if result["error"]
-    return result["output"] if result["output"]
-    result["findings"].map { |f| "#{f["path"]}:#{f["line"]} #{f["rule"]}: #{f["message"]}" }.join("\n")
+      "duration_s" => duration, "error" => errors, "findings" => fresh }.compact
   end
 end

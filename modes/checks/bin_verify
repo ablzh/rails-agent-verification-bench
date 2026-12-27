@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require_relative "findings"
+require_relative "feedback"
 require_relative "recorder"
 require "securerandom"
 require "time"
@@ -16,16 +17,11 @@ end
 overrides = File.file?("/run/verification-base") ? {} : JSON.parse(ENV.fetch("VERIFY_CMD_OVERRIDE", "{}"))
 patch = Recorder.snapshot
 id = "verify-#{SecureRandom.hex(10)}"
-puts "[Verification #{id}]"
-results = names.map do |name|
-  r = Findings.run(name, override: overrides[name])
-  puts "=== #{name} (#{r["ok"] ? "PASS" : "FAIL"}, #{r["duration_s"]}s) ==="
-  puts Findings.describe(r)
-  r
-end
+results = names.map { |name| Findings.run(name, override: overrides[name]) }
 failed = results.reject { |r| r["ok"] }.map { |r| r["checker"] }
-event = { event: "bin_verify", mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
+event = { event: "bin_verify", phase: "manual", mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
           ok: failed.empty?, failed_checkers: failed, checkers: results, patch_sha256: Digest::SHA256.hexdigest(patch),
           unchanged_during_check: patch == Recorder.snapshot }
-Recorder.emit("verify", event, dir: dir, patch: (patch unless failed.empty?), id: id)
+Recorder.emit("verify", event, dir: dir, patch: patch, id: id)
+puts Feedback.pages(event.transform_keys(&:to_s))
 exit(failed.empty? ? 0 : 1)

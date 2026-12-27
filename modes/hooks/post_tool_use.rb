@@ -21,6 +21,7 @@ CMD_OVERRIDE = ENV["HOOK_CHECK_CMD_OVERRIDE"] # optional shell template with %{p
 
 require_relative "paths"
 require_relative "../checks/findings"
+require_relative "../checks/feedback"
 
 def run_with_timeout(cmd, chdir:, timeout:)
   out_r, out_w = IO.pipe
@@ -110,9 +111,11 @@ begin
       log_event(fields.merge(event: "hook_clean")) if findings.empty?
       unless findings.empty?
         id = "diag-#{SecureRandom.hex(10)}"
-        message = Findings.describe("findings" => findings)[0, 6000]
+        report = { "snapshot_id" => id, "phase" => "hook",
+                   "checkers" => [{ "checker" => "rubocop_rails", "findings" => findings, "ok" => false }] }
+        message = Feedback.pages(report).join("\n")
         item = { diag_id: id, path: findings.first["path"], message: message }
-        record = fields.merge(item).merge(event: "diagnostic_generated", findings: findings)
+        record = fields.merge(item).merge(report).merge(event: "diagnostic_generated", findings: findings)
         Recorder.emit("hooks", record, dir: LOG_DIR, id: id, patch: Recorder.snapshot(root))
         FileUtils.mkdir_p(HookPaths::QUEUE)
         File.open(File.join(HookPaths::QUEUE, "pending.jsonl"), "a") { |f| f.puts JSON.generate(item) }

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "delivery"
+
 module VerificationModes
   module Telemetry
     def collect_metadata!(task, env, workdir, response, artifacts)
@@ -7,22 +9,25 @@ module VerificationModes
       tampered = @hashes.filter_map do |path, sha|
         path.delete_prefix("#{workdir}/") if remote_sha256(env, path) != sha
       end
-      download_dir_artifacts(env, SNAP_DIR, "verify", artifacts) if [3, 4].include?(mode_number)
+      download_dir_artifacts(env, SNAP_DIR, "verify", artifacts) if [3, 4, 5].include?(mode_number)
       download_dir_artifacts(env, HOOK_DIR, "hooks", artifacts) if mode_number == 5
-      if mode_number == 5
-        blocked = read_events(artifacts, "hooks").select { |e| e["event"] == "write_blocked" }
-        tampered << "blocked_protected_write" if blocked.any?
-      end
       verify = read_events(artifacts, "verify")
       hooks = read_events(artifacts, "hooks")
       installed = mode_number == 2 ? @stratum[:skills] : []
-      transcript = raw.fetch("transcript")
-      generated = hooks.select { |item| item["event"] == "diagnostic_generated" }.map { |item| item.fetch("diag_id") }
-      candidates = hooks.select { |item| item["event"] == "diagnostic_delivered" }.map { |item| item.fetch("diag_id") }
-      messages = transcript.select { |item| item["type"] == "SYSTEM_MESSAGE" }.map { |item| item.fetch("content") }
-      delivered = candidates.uniq.select { |id| messages.any? { |m| m.include?("[Verification Hook #{id}]") } }
-      tool_output = transcript.select { |item| item["type"] == "GENERIC" }.map { |item| item["content"].to_s }
-      verify_delivered = verify.map { |v| v["snapshot_id"] }.select { |id| tool_output.any? { |m| m.include?("[Verification #{id}]") } }
+      reads = Delivery.skills(raw, installed, workdir)
+      reports = verify + hooks.select { |h| h["checkers"] }
+      revision_start = JSON.parse(artifacts.fetch("phases.json", "{}"))["revision_start"]
+      occurrences = Delivery.trace(raw, reports, revision_start:)
+      artifacts["delivery.json"] = JSON.pretty_generate(occurrences)
+      unconfirmed = occurrences.select { |f| f["receipts"].empty? && f["phase"] != "final" }
+      messages = Delivery.messages(raw, revision_start)
+      complete = reports.select do |report|
+        id = report["snapshot_id"]
+        messages.any? { |m| m["lines"].any? { |line| line.start_with?("[Verification #{id}]") } } &&
+          unconfirmed.none? { |f| f["id"] == id }
+      end
+      delivered = complete.select { |item| item["phase"] == "hook" }.map { |item| item["snapshot_id"] }
+      verify_delivered = complete.reject { |item| item["phase"] == "hook" }.map { |item| item["snapshot_id"] }
       last = verify.last
       edited = last["patch_sha256"] != Digest::SHA256.hexdigest(capture_working_diff(env, workdir)) if last
       thinking = raw.dig("usage", "thinking_tokens")
@@ -36,8 +41,9 @@ module VerificationModes
       artifacts["mode_meta.json"] = JSON.pretty_generate(
         mode_number: mode_number, mode_name: name, task: task.name, stratum: @stratum[:slug],
         cli_version: raw["version"], models: VerificationModes.models(raw), thinking_tokens: thinking,
-        installed_skills: installed, skills_read: skill_reads(transcript, installed, workdir),
-        tampered_files: tampered, delivered_ids: delivered, verify_delivered_ids: verify_delivered, delivery_unconfirmed: generated.uniq - delivered,
+        installed_skills: installed, skills_read: reads.map { |r| r["skill"] }.uniq, skill_reads: reads,
+        tampered_files: tampered, delivered_ids: delivered, verify_delivered_ids: verify_delivered, delivery_unconfirmed: unconfirmed.map { |f| f.values_at("id", "number") },
+        blocked_writes: hooks.count { |e| e["event"] == "write_blocked" },
         hook_errors: hooks.select { |e| e.fetch("event").match?(/_error$|_timeout$/) },
         edited_after_verify: edited, sorbet_coverage: (measure_sorbet_coverage(env) if mode_number == 3)
       )
@@ -45,20 +51,6 @@ module VerificationModes
 
     def read_events(artifacts, prefix)
       artifacts.fetch("#{prefix}/events.jsonl", "").lines.map { |line| JSON.parse(line) }
-    end
-
-    def skill_reads(transcript, installed, workdir)
-      reads = []
-      transcript.each_with_index do |item, index|
-        next unless item["type"] == "PLANNER_RESPONSE"
-        Array(item["tool_calls"]).each_with_index do |call, offset|
-          next unless call["name"] == "read_file" && call.dig("args", "Path")
-          reply = transcript[index + offset + 1]
-          next unless reply && reply["type"] == "GENERIC" && reply["status"] == "DONE" && reply["content"].to_s.match?(/Showing lines|Total Lines/i)
-          reads << File.expand_path(call.dig("args", "Path"), workdir)
-        end
-      end
-      installed.select { |s| reads.include?("#{workdir}/.agent/skills/#{s}/SKILL.md") }
     end
 
     def measure_sorbet_coverage(env)
