@@ -7,7 +7,7 @@ Which checks help an agent solve more Rails tickets? We will give one agent
 solves each ticket, which checks it uses and how much time and how many
 tokens it spends per confirmed solution.
 
-We revised and froze **v1.0 on 24 December 2026 UTC, before any of the
+We revised and froze **v1.0 on 27 December 2026 UTC, before any of the
 360 main trials began**. The [manifest](protocol-v1.0.json) records the exact
 time, source revision and series identifier. The [research plan](research-plan.md)
 and [operating instructions](../README.md#main-study) accompany this protocol.
@@ -75,6 +75,23 @@ the discrepancy to a specific cause. The submitted patch kept its original
 grade of 1.00. We exclude both draft observations from the main results.
 This illustrates why a change in grade alone cannot establish the effect
 of a critic's suggestion.
+
+### Pre-trial correction to warning attribution
+
+On 27 December 2026, at **0 of 360**, we revised the secondary audit after
+reviewing the six-mode High pilot. In Hooks, RuboCop reported a missing
+`inverse_of`. The next edit added it. An unrelated unused variable in a
+test file kept RuboCop from passing, so the previous audit labelled the
+original warning `unresolved`. The same rule applied to Batch and Sorbet.
+We now [track each warning separately](#individual-warnings).
+
+The preceding High registration at
+`a0a920d7e8a9d65f7dfa9da62d359dee0a753985` is preserved under
+`protocol-v1.0-before-finding-fix`. The offline audit code changes the
+series identifier. The solver, prompts, tools, grading, budgets, order,
+control sample and primary analysis stay fixed. We checked the revision
+on a copy of the archived pilot and on synthetic cases. The original
+pilot retains its registration and remains outside the study sample.
 
 ## What counts as a solution?
 
@@ -251,6 +268,45 @@ We account for interrupted attempts separately and leave unknown prices blank.
 For each ticket with measured times in both modes and a positive baseline
 median, we divide the mode's median time by the baseline median. We report
 the median of those ratios.
+
+### Individual warnings
+
+For Sorbet, Batch and Hooks, the unit of observation is one finding in one
+verification event. Repeated deliveries are separate observations. They
+can refer to the same underlying problem. We record three fields in each
+tool intervention in `audit.json`.
+
+| Field | Question |
+|---|---|
+| `finding_cleared` | Did the reported finding disappear from the submission without evidence of suppression? |
+| `checker_clean` | Did that tool report zero new findings above baseline in every applicable final scan? |
+| `trial_solved` | Did the submission receive a positive first valid grade? |
+
+Require confirmed delivery, a verified snapshot, reproduction of the reported
+findings, measured visible tests and a scored submission. Compare each finding
+within its checker by rule, path, message and evidence when available.
+Ignore line numbers. Any matching key in an applicable final scan counts
+as present, including a match at a different line. If several warnings share
+an indistinguishable key, we cannot credit any of them while a match remains.
+An unrelated finding leaves the tool unclean but cannot undo clearance.
+The [two database observations](#database-dependent-batch-alerts) both apply
+when a schema replay was required and matched.
+
+For each mode, divide the count of cleared findings by the count with
+known clearance. Report both counts. Leave the rate undefined if there
+are no eligible findings. Report missing evidence (`unknown`) and possible
+suppression (`silenced`) separately. Both have null clearance. A remaining
+match has false clearance. The legacy label `did_nothing` only means the
+key remains. These observations cannot establish intent, a causal effect
+or a verified defect. Report tool cleanliness separately.
+
+For a cleared finding, the combined label is `solved` when the final visible
+suite passed and the trial earned positive credit. If a previously passing
+visible suite failed, use `broke`. Other cleared findings on unsuccessful
+trials are `unresolved`. The `beyond_green` subset contains only `solved`
+findings whose draft already passed the visible suite. No intervention
+label changes a trial's grade, the common scan totals or the primary
+comparison.
 
 ### Database-dependent Batch alerts
 

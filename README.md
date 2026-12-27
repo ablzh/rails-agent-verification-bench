@@ -50,7 +50,9 @@ bundle -v
 ruby repro/check.rb
 ```
 
-Use the revised annotated tag `protocol-v1.0` dated 24 December 2026, with the High model and the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts). The preceding local registration at `dd3cf11` is preserved as `protocol-v1.0-before-high`. The earlier published tag object is preserved as `protocol-v1.0-original`. Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
+Use the annotated tag `protocol-v1.0` dated 27 December 2026, with Gemini Helium High, the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts) and [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings). The previous High registration at `a0a920d` is preserved as `protocol-v1.0-before-finding-fix`. The earlier Extra High and first published registrations remain available as `protocol-v1.0-before-high` and `protocol-v1.0-original`.
+
+Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
 
 ```sh
 git rev-parse protocol-v1.0
@@ -272,6 +274,8 @@ bundle exec ruby analysis/storage_sensitivity.rb --run
 The audit starts with the four common checkers on each graded final patch after database migration. Mode 3 regenerates the final DSL and runs Sorbet as well. The three account migration outcomes come from the original hidden checks. A visible failure leaves those checks unrun. The standalone rollout probe in `test/replay_test.rb` is for setup diagnostics only.
 
 The audit verifies each snapshot digest, runs the visible suite on distinct pre-fix patches and reproduces only the checks that raised alerts. The same patch in the same trial and execution context can reuse a measurement. Hook and batch results stay separate. Each event still requires its own delivery evidence and a match for all reported findings. The beyond-green subset requires passing visible tests before the fix, a resolved finding and a positive final score. A prose objection needs human review even after a score increase.
+
+For Hooks, Batch and Sorbet, read the [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings) in `audit.json` under `interventions`. Use `finding_cleared` for the specific warning, `checker_clean` for the issuing tool and `trial_solved` for the benchmark outcome. For example, a corrected association and an unrelated unused variable can give `true`, `false`, `true`. Keep unknown clearance separate from a warning that persisted. Use `runs.csv` for trial comparisons.
 
 For Batch, a missing Database Consistency alert can reflect how Rails prepared the test database. The [protocol](docs/protocol-v1.0.md#database-dependent-batch-alerts) specifies when the auditor can check the same draft and submission using the test schema. The `database_replays` field preserves the migration observation, trigger and available schema measurements. Retain `agent.result.json` with the checkpoint. This diagnostic leaves grades and the uniform final scans unchanged.
 
