@@ -58,7 +58,7 @@ trial("critic") do |dir, task|
     raise unless info[:critic_patch_changed] == false && info[:critic_initial_reward] == 1.0
     raise unless info.dig(:critic_initial, :checks) == { "result" => "pass" }
     raise unless info.dig(:critic_initial, :source) == "primary"
-    raise if verdict == "objections" && info[:interventions].first[:classification] != "manual_review"
+    raise if verdict == "objections" && info[:critic_objections] != "manual_review"
   end
   File.write("#{dir}/critic_initial.patch", "tampered")
   info = Audit.new(dir, task:).run

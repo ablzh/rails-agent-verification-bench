@@ -198,7 +198,7 @@ Dir.mktmpdir("matrix-audit-smoke") do |tmp|
   assert(audit["changed_files_count"] == 2, "Expected 2 changed files, got #{audit}")
   assert(audit["test_weakened_flags"].any? { |f| f["kind"] == "added_skip" }, "Missing added_skip flag: #{audit}")
   assert(audit["silencing_flags"].any? { |f| f["kind"] == "suppression_comment" }, "Missing suppression_comment flag: #{audit}")
-  assert(audit.dig("interventions", 0, "classification") == "unknown" && audit["status"] == "not_run" && audit["total_new_findings"].nil?, "Missing evidence cannot establish delivery or success")
+  assert(audit.fetch("observations").empty? && !audit.key?("interventions") && audit["status"] == "not_run" && audit["total_new_findings"].nil?, "Missing evidence cannot establish delivery or success")
 
   ex_out, ex_st = Open3.capture2e(
     "ruby", File.join(ROOT, "bin/run_matrix"),
