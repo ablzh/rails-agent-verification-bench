@@ -2,7 +2,7 @@
 ARG VERIFY_IMAGE
 FROM ${VERIFY_IMAGE}
 ARG AGY_SHA256
-ARG AGY_VERSION=1.6.1
+ARG AGY_VERSION=1.6.4
 RUN set -eu; \
     test "$(agy --version)" = "$AGY_VERSION"; \
     echo "$AGY_SHA256  /usr/local/bin/agy" | sha256sum -c -; \

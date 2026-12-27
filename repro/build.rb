@@ -6,8 +6,8 @@ require "json"
 require "tmpdir"
 
 module Repro
-  AGY_URL = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz"
-  AGY_ARCHIVE = "ca5075ade756035c111c4e7a94387e28aa51d07e2eba7f3cdebd44a01ae895aa"
+  AGY_URL = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz"
+  AGY_ARCHIVE = "eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564"
   RUBY_IMAGE = "docker.io/library/ruby:3.4.8-slim@sha256:5f6baf2a631d606ed3525bfa3ddc694277e08385e31bbfecac35de930305d4cc"
   PACKAGES = "21e5879ea47d8819700bfeaf4a7c8dc268ad00ff7460f79eef7c657a6b0095f0"
 
@@ -36,7 +36,9 @@ module Repro
                "--connect-timeout", "20", "--max-time", "300", "--retry", "5",
                "-o", archive, AGY_URL, exception: true)
       end
-      raise "Wrong agy archive SHA-256" unless Digest::SHA256.file(archive).hexdigest == AGY_ARCHIVE
+      raise "Wrong agy archive SHA-512" unless Digest::SHA512.file(archive).hexdigest == runtime.fetch("agy_linux_arm64_archive_sha512")
+      raise "Wrong agy archive SHA-256" unless Digest::SHA256.file(archive).hexdigest == AGY_ARCHIVE &&
+        AGY_ARCHIVE == runtime.fetch("agy_linux_arm64_archive_sha256")
       file = File.join(context, "agy")
       system("tar", "-xzOf", File.expand_path(archive), "antigravity", out: file, exception: true)
       raise "Wrong agy binary SHA-256" unless Digest::SHA256.file(file).hexdigest == runtime.fetch("agy_linux_arm64_sha256")
@@ -47,7 +49,8 @@ module Repro
   # A private clone can have umask 077. Use the tagged blobs and Git modes for
   # the build inputs so Bundler can read Gemfile when a mode opens /opt/verify.
   def copy_inputs!(dir)
-    files = git(ROOT, "ls-tree", "-r", COMMIT, "--", "docker/Gemfile.verify", "modes/checks", "modes/hooks")
+    files = git(ROOT, "ls-tree", "-r", COMMIT, "--", "docker/Gemfile.verify",
+                "modes/checks/fizzy_shims.rbi", "modes/checks/tapioca_postrequire.rb")
     files.each_line do |line|
       entry, path = line.chomp.split("\t", 2)
       mode, type, sha = entry.split
@@ -77,7 +80,7 @@ module Repro
     # The ARM64 app already contains iproute2, as in the frozen build directions.
     billing = "FROM app AS saas\n" + billing[billing.index("COPY saas-environment.patch")..]
     verify = File.read(File.join(ROOT, "docker/Dockerfile.verify")).split(/^FROM .*\n/, 2).fetch(1)
-    # Replace only the moving installer. The following version and digest checks stay.
+    # Copy the already verified release into the private build context.
     verify[/^# Pre-bake.*?(?=^RUN test .*agy --version)/m] = <<~DOCKER
       COPY --chmod=0755 agy /root/.local/bin/agy
       RUN echo "#{runtime.fetch('agy_linux_arm64_sha256')}  /root/.local/bin/agy" | sha256sum -c - && ln -s /root/.local/bin/agy /usr/local/bin/agy
@@ -137,5 +140,5 @@ end
 if $PROGRAM_NAME == __FILE__
   STDOUT.sync = true
   abort "Usage: ruby repro/build.rb [ai-evals checkout] [image prefix]" if ARGV.size > 2
-  Repro.build!(File.expand_path(ARGV.fetch(0, "../ai-evals")), ARGV.fetch(1, "fizzy-replica"))
+  Repro.build!(File.expand_path(ARGV.fetch(0, "../ai-evals")), ARGV.fetch(1, "fizzy-high-02"))
 end

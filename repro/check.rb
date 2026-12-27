@@ -6,7 +6,7 @@ require "yaml"
 
 module Repro
   ROOT = File.expand_path("..", __dir__)
-  TAG = "protocol-v1.0-addendum-02"
+  TAG = "protocol-v1.0-high-02"
   COMMIT = "refs/tags/#{TAG}^{commit}"
   INPUTS = %w[bin lib docker modes Gemfile Gemfile.lock versions.yml].freeze
   module_function

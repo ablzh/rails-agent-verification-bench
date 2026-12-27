@@ -13,8 +13,10 @@ benchmark:
 
 runtime:
   ruby: "3.4.8"
-  agy_cli: "1.6.1"
-  agy_linux_arm64_sha256: c32b066ef5848426612943928e3c75d1fff754600c35257762bde95b56461110
+  agy_cli: "1.6.4"
+  agy_linux_arm64_archive_sha512: 4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265
+  agy_linux_arm64_archive_sha256: eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564
+  agy_linux_arm64_sha256: b7af02535434b311c945e491d821934880ccb498b888685854239e801c0f9650
   model: "gemini-helium-high"
   trial_timeout_minutes: 90
   mode6_handoff_minutes: 75

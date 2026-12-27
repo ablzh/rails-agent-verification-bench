@@ -40,9 +40,9 @@ Dir.mktmpdir do |dir|
   cell = { "task" => "t", "mode" => "mode1-baseline", "mode_num" => 1 }
   result = outcome("completed", scored: true).merge("trial" => File.basename(dir), "usage" => {"steps" => 2},
     "reward" => 1.0, "model" => "model")
-  plan = { "model" => "model", "inputs" => { "agy" => "1.6.1", "tests" => { "t" => ["a"] } } }
+  plan = { "model" => "model", "inputs" => { "agy" => "1.6.4", "tests" => { "t" => ["a"] } } }
   write = ->(name, data) { File.write(File.join(dir, "#{name}.json"), JSON.generate(data)) }
-  write.call("mode_meta", task: "t", mode_number: 1, mode_name: "mode1-baseline", models: ["model"], cli_version: "1.6.1", tampered_files: [])
+  write.call("mode_meta", task: "t", mode_number: 1, mode_name: "mode1-baseline", models: ["model"], cli_version: "1.6.4", tampered_files: [])
   File.write("#{dir}/agent.patch", "")
   File.write("#{dir}/agent.result.json", "{}")
   write.call("evidence", visible_exit: 0, hidden_exit: 0, checks: 1)
@@ -50,7 +50,7 @@ Dir.mktmpdir do |dir|
   write.call("checks", checks: { "a" => "pass" }, grading: { "base_reward" => 1.0, "points" => {} }, failures: [])
   Results.validate!(dir, cell, result, plan)
   refused(/reward/) { Results.validate!(dir, cell, result.merge("reward" => 0.0), plan) }
-  write.call("mode_meta", task: "t", mode_number: 1, mode_name: "mode1-baseline", models: ["different"], cli_version: "1.6.1", tampered_files: [])
+  write.call("mode_meta", task: "t", mode_number: 1, mode_name: "mode1-baseline", models: ["different"], cli_version: "1.6.4", tampered_files: [])
   refused(/model/) { Results.validate!(dir, cell, result, plan) }
 end
 Dir.mktmpdir do |dir|

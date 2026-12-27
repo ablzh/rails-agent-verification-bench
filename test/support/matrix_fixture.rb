@@ -57,7 +57,7 @@ end
 
 def Series.inputs(_, plan)
   { "series" => SIM.fetch("series", "fixed"), "tasks" => TASKS.to_h { |id| [id, "digest"] },
-    "profile" => "profile", "agy" => "1.6.1", "code" => { "lib/timeout_quota.rb" => "fixture" },
+    "profile" => "profile", "agy" => "1.6.4", "code" => { "lib/timeout_quota.rb" => "fixture" },
     "browser_tasks" => plan["cells"].map { |c| c["task"] }.uniq.first(4) }
 end
 
@@ -103,7 +103,7 @@ class Lemans::Trial
       save("agent.patch", "private patch #{result.id}")
       save("agent.result.json", { outcome: kind.start_with?("agent_timeout") ? "agent_timeout" : "completed", streams: [[{ event: "init" }]] })
       save("agent.log", "private")
-      save("mode_meta.json", { models: [MODEL], cli_version: "1.6.1", task: task.name,
+      save("mode_meta.json", { models: [MODEL], cli_version: "1.6.4", task: task.name,
         mode_number: n, mode_name: agent_name, tampered_files: [] })
       usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
       if n == 6
@@ -115,7 +115,7 @@ class Lemans::Trial
           return result.failed!(:agent_error, detail, usage:)
         end
         save("revision.log", "private")
-        save("critic.json", { status: "revision_triggered", models: [MODEL], cli_version: "1.6.1",
+        save("critic.json", { status: "revision_triggered", models: [MODEL], cli_version: "1.6.4",
           complete_prompt: true, tool_calls: 0, usage: { steps: 1 } })
       end
       if kind.start_with?("agent_timeout")

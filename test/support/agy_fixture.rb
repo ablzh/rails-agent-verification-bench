@@ -47,7 +47,7 @@ class InMemoryRunner
   end
   def exec!(command, **)
     output = case command
-             when /agy --version/ then "1.6.1"
+             when /agy --version/ then "1.6.4"
              when /changed_rb_files/ then "{}"
              when /Recorder.snapshot/ then "diff --git a/file b/file"
              else ""

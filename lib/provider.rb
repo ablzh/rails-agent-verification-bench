@@ -18,6 +18,13 @@ module Provider
       raise "Unexpected agy version" unless @version == runtime.fetch("agy_cli")
     end
 
+    def run(task, env, **)
+      super.tap do
+        sha = VerificationModes::RUNTIME.fetch("agy_linux_arm64_sha256")
+        env.exec!("test \"$(agy --version)\" = #{@version.shellescape} && echo '#{sha}  /usr/local/bin/agy' | sha256sum -c -")
+      end
+    end
+
     private
 
     def auth_files = [Provider.auth_file]
