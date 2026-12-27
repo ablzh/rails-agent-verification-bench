@@ -39,7 +39,11 @@ class Dashboard
       @trial = data
       @agent_start = @elapsed = nil
       @handoff = []
-      @phase = data[:action] == "reverify" ? "Regrade saved patch" : "Preparing"
+      @phase = case data[:action]
+      when "reverify" then "Regrade saved patch"
+      when "critic_transport" then "Fresh attempt after critic delivery error"
+      else "Preparing"
+      end
       "#{trial} · #{@phase}"
     when :phase
       end_wait(now)

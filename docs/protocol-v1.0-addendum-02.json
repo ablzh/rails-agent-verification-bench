@@ -1,0 +1,16 @@
+{
+  "tag": "protocol-v1.0-addendum-02",
+  "original_tag": "protocol-v1.0",
+  "original_commit": "8b346583a72908424d72647cbbf4e5fe1ee9a797",
+  "original_series": "fd99a4c9e88cfafe3bd5c1e2798285410e2dbc5999cb77cfec67efdd4fb163e6",
+  "continuation_series": "5248dec577566b5dc0fd2f6be0bc54c27c0f8c4283dac7a62f04706f8b7a335f",
+  "model": "gemini-helium-high",
+  "graded_at_amendment": 7,
+  "scheduled_cells": 360,
+  "retry_cell": "r1__ft-i18n-support__mode6-critic",
+  "retry_action": "critic_transport",
+  "retry_from_attempt": 1,
+  "retry_budget_includes_transport": true,
+  "schedule_sha256": "1d3c4eb4cad6c4c60e910775cb5b60ed5c7638a0dd83e5b6efea942105b18aca",
+  "evidence_sha256": "2c7817234c21ce9163f6df619d869438171646fefe3bd99bb84b428c4a42b532"
+}

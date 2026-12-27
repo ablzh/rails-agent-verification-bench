@@ -103,7 +103,7 @@ module Series
   def bind!(plan, path, config, dir)
     current = inputs(config, plan)
     if plan.key?("inputs")
-      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless plan["inputs"] == current
+      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless CriticRecovery.matching_inputs?(plan, current)
     else
       raise RunControl::Failure, "Existing runs are not bound to this schedule" if File.directory?(dir) && !Dir.empty?(dir)
       plan["inputs"] = current
@@ -134,6 +134,7 @@ module Series
     def initialize(options, plan)
       @root, @csv, @limit = options.values_at(:runs_dir, :csv_out, :max_quota_retries)
       @plan = plan
+      CriticRecovery.verify!(plan, @root, options[:schedule])
       @rows, @attempts, @last = {}, {}, {}
       @stats = { total: plan.fetch("total"), modes: Array.new(6, 0),
                  seconds: 0, retries: 0, interruptions: 0, errors: 0 }
@@ -144,7 +145,21 @@ module Series
       id = cell["cell_id"]
       dir, result = @last.fetch(id)
       count = @attempts.fetch(id).size
-      [Series.action(result, count, @limit), count + 1, dir, result]
+      [action(cell, result, count), count + 1, dir, result]
+    end
+
+    def pending(only_rep = nil)
+      cells = @plan.fetch("cells").reject { |cell| next_attempt(cell).first == :done }
+      if only_rep && CriticRecovery.registered?(@plan) && cells.first && cells.first["rep"] != only_rep
+        raise RunControl::Failure, "Resume the registered schedule in order without --rep."
+      end
+      cells.select! { |c| c["rep"] == only_rep } if only_rep
+      cells
+    end
+
+    def action(cell, result, count)
+      return :critic_transport if count <= @limit && CriticRecovery.retry?(@plan, cell, result, count)
+      Series.action(result, count, @limit)
     end
 
     def read(cell)
@@ -159,7 +174,7 @@ module Series
         path = paths[i]
         attempt = Results.read("#{path}/attempt.json")
         previous = i.zero? ? {} : records[i - 1].last
-        op = Series.action(previous, i, @limit)
+        op = action(cell, previous, i)
         raise unless op != :done && path == File.join(base, format("attempt-%03d", i + 1)) &&
           dir == File.join(path, @plan["model"], result.fetch("trial")) &&
           attempt["action"] == op.to_s && attempt["parent_trial"] == previous["trial"] &&
@@ -171,7 +186,7 @@ module Series
             @stats[key] += 1
           end
         end
-        Results.attempt_row(cell, path, attempt["action"], result)
+        Results.attempt_row(cell, path, attempt, result)
       end
       dir, result = @last[id] = records.last || [nil, {}]
       @rows[id] = Results.row(@root, cell, @plan, [dir, result])
@@ -232,8 +247,7 @@ module Series
     end
     history = History.new(options, plan)
     control.event(:history, model: plan.fetch("model"), **history.stats)
-    pending = plan.fetch("cells").reject { |cell| history.next_attempt(cell).first == :done }
-    pending.select! { |c| c["rep"] == options[:only_rep] } if options[:only_rep]
+    pending = history.pending(options[:only_rep])
     pending = pending.take(options[:limit]) if options[:limit]
     pending.each do |cell|
       break if control.stopping?
@@ -270,12 +284,14 @@ module Series
       preflight = wait_for_quota(config, options.fetch(:min_quota), control) unless op == :reverify
       return unless op == :reverify || preflight
       return if control.stopping?
-      raise RunControl::Failure, "Series inputs changed while waiting" unless inputs(config, plan) == plan.fetch("inputs")
+      current = inputs(config, plan)
+      raise RunControl::Failure, "Series inputs changed while waiting" unless CriticRecovery.matching_inputs?(plan, current)
+      CriticRecovery.verify!(plan, options[:runs_dir], options[:schedule]) if op == :critic_transport
       path = File.join(base, format("attempt-%03d", number))
       reserved = control.reserve do
         FileUtils.mkdir_p(base)
         Dir.mkdir(path, 0o700)
-        File.write("#{path}/attempt.json", JSON.pretty_generate(cell.merge("series" => plan.dig("inputs", "series"),
+        File.write("#{path}/attempt.json", JSON.pretty_generate(cell.merge("series" => current.fetch("series"),
           "action" => op.to_s, "started" => Time.now.utc.iso8601, "parent_trial" => previous["trial"])))
       end
       return unless reserved

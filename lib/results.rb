@@ -4,6 +4,7 @@ require "csv"
 require "digest"
 require "fileutils"
 require "json"
+require_relative "critic_recovery"
 
 # One row per scheduled cell, including a missing measurement. Individual attempts
 # remain in immutable, sequentially numbered subdirectories.
@@ -71,25 +72,27 @@ module Results
       receipt["timeout_quota_sha256"] == Digest::SHA256.file(file).hexdigest
   end
 
-  def attempt_row(cell, attempt, action, result)
+  def attempt_row(cell, attempt, metadata, result)
+    action = metadata["action"]
     usage = action == "reverify" ? {} : result.fetch("usage", {})
     [cell["cell_id"], File.basename(attempt), action, result["trial"], result.dig("outcome", "name") || "interrupted",
-     result.dig("outcome", "scored"), *usage.values_at("input_tokens", "output_tokens", "cached_tokens", "steps"), result["duration"]]
+     result.dig("outcome", "scored"), *usage.values_at("input_tokens", "output_tokens", "cached_tokens", "steps"), result["duration"],
+     metadata["series"]]
   end
 
   def export_attempts(root, csv, plan, cached = nil)
     path = csv.delete_suffix(".csv") + "-attempts.csv"
     CSV.open("#{path}.tmp", "w") do |out|
-      out << %w[cell_id attempt action trial outcome scored input_tokens output_tokens cached_tokens steps duration_s]
+      out << %w[cell_id attempt action trial outcome scored input_tokens output_tokens cached_tokens steps duration_s execution_series]
       plan["cells"].each do |cell|
         if cached
           cached.fetch(cell["cell_id"]).each { |row| out << row }
           next
         end
         Dir.glob(File.join(cell_dir(root, cell), "attempt-*")).sort.each do |attempt|
-          action = read("#{attempt}/attempt.json")["action"]
+          metadata = read("#{attempt}/attempt.json")
           r = read(Dir.glob("#{attempt}/*/*/result.json").first || "")
-          out << attempt_row(cell, attempt, action, r)
+          out << attempt_row(cell, attempt, metadata, r)
         end
       end
     end
@@ -106,8 +109,10 @@ module Results
         validate!(File.dirname(path), cell, data, plan) if data.dig("outcome", "scored")
         raise "Bench digest mismatch: #{path}" unless data["profile_digest"] == frozen["profile"] &&
           data["task_digest"] == frozen.fetch("tasks").fetch(cell["task"])
-        attempt = read(File.expand_path("../../attempt.json", File.dirname(path)))
-        raise "Attempt does not belong to this series: #{path}" unless attempt["series"] == frozen["series"] &&
+        base = File.expand_path("../..", File.dirname(path))
+        attempt = read("#{base}/attempt.json")
+        expected = CriticRecovery.execution_series(plan, cell, File.basename(base))
+        raise "Attempt does not belong to this series: #{path}" unless attempt["series"] == expected &&
           cell.all? { |key, value| attempt[key] == value }
       end
       [File.dirname(path), data]
@@ -141,6 +146,7 @@ module Results
     phases = Array(result["phases"]).to_h { |p| p.values_at("name", "duration") }
     usage = result["usage"] || {}
     coverage = meta["sorbet_coverage"] || {}
+    execution = CriticRecovery.execution_series(plan, cell, File.basename(File.expand_path("../..", dir))) if dir
     {
       cell_id: cell["cell_id"], scope: plan["pilot"] ? "pilot" : "main", series: plan.dig("inputs", "series"),
       task_id: cell["task"], mode_number: cell["mode_num"], run_index: cell["rep"],
@@ -160,7 +166,8 @@ module Results
       hook_delivered: meta["delivered_ids"]&.size, hook_blocked: (hooks.count { |e| e["event"] == "write_blocked" } if dir),
       critic_verdict: critic["verdict"], critic_status: critic["status"], critic_initial_reward: audit["critic_initial_reward"],
       audit_status: audit["status"], audit_new_findings: audit["total_new_findings"],
-      test_weakened_flags: audit["test_weakened_flags"]&.size, silencing_flags: audit["silencing_flags"]&.size
+      test_weakened_flags: audit["test_weakened_flags"]&.size, silencing_flags: audit["silencing_flags"]&.size,
+      execution_series: execution
     }
   end
 

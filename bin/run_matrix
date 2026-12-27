@@ -152,16 +152,36 @@ lock = File.open("#{path}.lock", "a")
 abort "Schedule already in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 schedule = load_or_build_schedule(path, **design)
 
+if CriticRecovery.registered?(schedule)
+  require_relative "../lib/series"
+  begin
+    Series.bind!(schedule, path, Lemans::Config.load_file(options[:bench]), options[:runs_dir])
+    history = Series::History.new(options, schedule)
+    pending = history.pending(options[:only_rep]) unless options[:export_only]
+  rescue RunControl::Failure => e
+    abort e.message
+  end
+end
+
 if options[:export_only]
-  Results.export(options[:runs_dir], options[:csv_out], schedule)
+  if history
+    history.export
+    puts "Exported #{schedule.fetch("total")} planned cells (#{history.stats[:modes].sum} scored)"
+  else
+    Results.export(options[:runs_dir], options[:csv_out], schedule)
+  end
   exit 0
 end
 
 cells = schedule.fetch("cells")
 cells = cells.select { |c| c["rep"] == options[:only_rep] } if options[:only_rep]
-pending = cells.reject { |c| Results.primary(options[:runs_dir], c, schedule).last.dig("outcome", "scored") }
+pending ||= cells.reject { |c| Results.primary(options[:runs_dir], c, schedule).last.dig("outcome", "scored") }
 
 puts "Schedule: #{schedule['total']} total cells | scope=#{cells.size} | done=#{cells.size - pending.size} | pending=#{pending.size} | model=#{options[:model]}"
+if history && pending.first
+  action, number = history.next_attempt(pending.first)
+  puts "Next attempt: #{number} (#{action})"
+end
 
 if options[:quota_check]
   q = Provider.quota(Lemans::Config.load_file(options[:bench]))

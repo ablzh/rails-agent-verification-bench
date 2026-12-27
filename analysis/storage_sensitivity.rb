@@ -121,7 +121,7 @@ module StorageSensitivity
     raise "Wrong or changed v1.0 inputs" unless !plan["pilot"] && plan["model"] == Series::MODEL &&
       plan["model"] == manifest.fetch("model") &&
       plan.fetch("cells").size == 360 && plan.dig("inputs", "series") == manifest.fetch("series") &&
-      Series.inputs(config, plan) == plan.fetch("inputs")
+      CriticRecovery.matching_inputs?(plan, Series.inputs(config, plan))
     tasks = config.tasks.to_h { |task| [task.name, task] }
     preflight = lambda do |name|
       image = tasks.fetch(name).environment_image.name

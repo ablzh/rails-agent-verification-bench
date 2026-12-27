@@ -94,7 +94,7 @@ class Lemans::Trial
         stage("solve")
         sleep SIM.fetch("seconds", 0)
         if n == 6
-          [:critic, :revision].each do |name|
+          (kind == "incomplete_review" ? [:critic] : [:critic, :revision]).each do |name|
             VerificationModes.phase(name)
             stage(name.to_s)
           end
@@ -105,14 +105,19 @@ class Lemans::Trial
       save("agent.log", "private")
       save("mode_meta.json", { models: [MODEL], cli_version: "1.6.1", task: task.name,
         mode_number: n, mode_name: agent_name, tampered_files: [] })
+      usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
       if n == 6
-        save("critic_initial.patch", "initial")
+        save("critic_initial.patch", kind == "incomplete_review" ? "private patch #{result.id}" : "initial")
         save("critic_session.json", { streams: [] })
+        if kind == "incomplete_review"
+          detail = "Critic unavailable: Incomplete reviewer prompt"
+          save("critic.json", { status: "review_error", complete_prompt: false, critic_error: detail })
+          return result.failed!(:agent_error, detail, usage:)
+        end
         save("revision.log", "private")
         save("critic.json", { status: "revision_triggered", models: [MODEL], cli_version: "1.6.1",
           complete_prompt: true, tool_calls: 0, usage: { steps: 1 } })
       end
-      usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
       if kind.start_with?("agent_timeout")
         response = Lemans::Agent::Response.new(outcome: Lemans::Result::Outcome.new(:agent_timeout), usage:)
         diagnostic = kind == "agent_timeout_quota" ? "Model quota exceeded" : ""
