@@ -69,23 +69,47 @@ if pilot
     meta = Results.read("#{dir}/mode_meta.json")
     errors = []
     errors << "missing final audit" unless row[:audit_status] == "measured" && !row[:policy_clean].nil?
-    errors << "unconfirmed diagnostic" if Array(meta["delivery_unconfirmed"]).any?
-    errors << "hook error" if Array(meta["hook_errors"]).any?
-    errors << "checker error" if Results.events("#{dir}/verify/events.jsonl").any? { |e| e.fetch("checkers").any? { |c| c["error"] } }
-    case cell["mode_num"]
+    phases = Results.read("#{dir}/phases.json")
+    hook_log = Results.events("#{dir}/hooks/events.jsonl")
+    checks = Results.events("#{dir}/verify/events.jsonl")
+    audit = Results.read("#{dir}/audit.json")
+    sent = hook_log.select { |e| e["event"] == "diagnostic_sent" }.map { |e| e["diag_id"] }
+    findings = Results.read("#{dir}/delivery.json")
+    missed = findings.count { |item| item["receipts"].empty? && (item["phase"] == "first" || sent.include?(item["id"])) }
+    errors << "incomplete automatic feedback" if missed.positive?
+    errors << "incomplete hook execution" if Array(meta["hook_errors"]).any?
+    errors << "unexpected protected change" unless Array(meta["tampered_files"]).empty?
+    mode = cell["mode_num"]
+    if (3..5).cover?(mode)
+      errors << "missing full checks" unless phases["first"] && phases["final"]
+      at_submission = checks.select { |e| [phases["first"], phases["final"]].include?(e["snapshot_id"]) }
+      errors << "incomplete submission checker" if at_submission.any? { |e| e.fetch("checkers").any? { |c| c["error"] } }
+      if [4, 5].include?(mode)
+        errors << "premature full package" if checks.take_while { |e| e["phase"] != "first" }.any?
+      end
+      errors << "missing first visible grade" unless [0, 1].include?(audit.dig("first_visible", "visible_exit"))
+    end
+    case mode
+    when 1
+      errors << "unexpected guidance" unless meta["installed_skills"] == [] && checks.empty? && hook_log.empty?
     when 2
       errors << "missing guides" unless meta["installed_skills"] == VerificationModes.stratum_for(cell["task"])[:skills]
-    when 3, 4
-      errors << "no verification observed" unless row[:verify_runs].positive?
-    when 5
-      errors << "no hook observed" if Results.events("#{dir}/hooks/events.jsonl").empty?
-    when 6
-      errors << "no critic handoff" if row[:critic_initial_reward].nil?
-      if row[:critic_status] == "revision_triggered" && !File.size?("#{dir}/revision.log")
-        errors << "missing revision log"
+    when 3
+      at_submission.each do |e|
+        scope = e["checkers"].first.fetch("coverage")
+        errors << "missing type coverage" unless scope["covered"].to_i == scope["applicable"] && scope["rbi"] == "fresh"
       end
+    when 5
+      errors << "no hook observed" unless hook_log.any? { |e| e["event"] == "hook_planned" }
+      errors << "unobserved change" if hook_log.any? { |e| e["event"] == "hook_missed" && e["selected"].any? }
+      errors << "missing author identity" if hook_log.any? { |e| e["checkers"] && !e["reconciled"] && !e["author"] }
+    when 6
+      errors << "no initial grade" if row[:critic_initial_reward].nil?
+      errors << "review not exercised" unless %w[revision_triggered completed_approved].include?(row[:critic_status])
     end
-    puts "#{cell["mode"]} trial=#{result["trial"]} reward=#{row[:reward]} #{errors.empty? ? "OK" : errors.join(", ")}"
+    puts "#{cell["mode"]} #{phases["reason"] || row[:critic_status] || phases["solver"]} " \
+         "revision=#{phases["revision"] || "none"} checks=#{checks.size} hooks=#{row[:hook_runs]} " \
+         "unconfirmed=#{Array(meta["delivery_unconfirmed"]).size} #{errors.empty? ? "OK" : errors.join(", ")}"
     failures << cell["mode"] if errors.any?
   end
   abort "Incomplete technical evidence for #{failures.join(", ")}" unless failures.empty?
