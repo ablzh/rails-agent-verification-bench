@@ -17,6 +17,8 @@ runtime = versions.fetch("runtime")
 record = "docs/protocol-v1.0.json"
 manifest = JSON.parse(File.read(File.join(Repro::ROOT, record)))
 raise "Stale registration" unless manifest.fetch("tag") == Repro::TAG &&
+  manifest.fetch("status") == "registered" && manifest.dig("pilot", "verified_cells") == 6 &&
+  manifest.dig("pilot", "included_in_main") == false &&
   manifest.fetch("runtime") == runtime && manifest.fetch("checkers") == versions.fetch("checkers") &&
   manifest.fetch("normalized_bench_sha256") == Repro::BENCH_SHA256 &&
   manifest.fetch("agy_cli") == runtime.fetch("agy_cli")

@@ -25,7 +25,7 @@ Follow the [revised v1.0 protocol](protocol-v1.0.md) and [main study procedure](
 | Question | Measures |
 |---|---|
 | Did the agent solve the ticket? | Confirmed required passes out of 60 per mode, graded-only rate, missing counts, full credit, mean fractional reward and variation across repeats. The primary endpoint is positive reward. Full credit is 1.00. |
-| How did the tools affect behavior? | Guide reads, verification timing and retries, delivered hooks, test edits, policy flags, changes after verification and the share of changed Ruby files at effective `typed: true` or higher. |
+| How did the tools affect behavior? | Guide reads, verification timing and retries, delivered hooks, test edits, policy flags, verified first-to-final patch differences after automatic feedback, later turns per item and the share of changed Ruby files at effective `typed: true` or higher. |
 | What did the automated audit observe? | New warnings above baseline, [first and final submission states](protocol-v1.0.md#submission-measurements) in modes 3–5, observed coverage, warnings, suppression risks, visible tests at first submission and the initial and final grades in mode 6. Report unknown exposure separately and distinguish warnings from verified defects. |
 | What did it cost? | Agent seconds, steps, input, output, cache and thinking tokens, within-task time ratios and measured effort per confirmed pass. Include the critic and revision in mode 6. Account for interrupted usage separately. |
 

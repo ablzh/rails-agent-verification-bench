@@ -4,8 +4,12 @@
 
 The unit of assignment is one ticket, one verification mode and one repetition.
 We will run **20 Fizzy tickets × 6 modes × 3 repetitions**. We will use all
-360 scheduled cells from a fresh series. The [machine-readable registration](protocol-v1.0.json)
-binds the design, the model, the planned order and the control sample.
+360 scheduled cells from a fresh series. Registration will bind the design,
+model, planned order and control sample.
+The [machine-readable record](protocol-v1.0.json) describes the same design.
+Its status stays `candidate` until the six-mode technical block and the
+[validation checks](validation-high-02.md) pass. The preliminary registration
+remains available at its original Git tag.
 
 ## Why register a fresh series?
 
@@ -145,6 +149,15 @@ levels, source annotations, signature counts, untyped usage when available,
 entry, stale definitions or lost coverage cannot establish a clean result.
 The signature counts describe syntax and do not establish its correctness.
 
+For each submission, sum `untyped_usages` over the applicable files from
+Sorbet's file table with `--track-untyped=everywhere`. [Sorbet omits the
+counter at zero](https://sorbet.org/docs/metrics#per-file-usages-of-untyped).
+Accept an omitted counter as zero only for a matched row checked at an
+effective level of `true` or higher. Require a stable snapshot, a completed
+scan, fresh definitions and complete coverage. Leave both the CSV header
+and column order fixed. A missing row, an invalid count or an empty scope
+leaves the corresponding total blank.
+
 ### Shared package and early hooks
 
 Batch and Hooks share Database Consistency, ArchSpec, behavioral RuboCop
@@ -173,6 +186,16 @@ until it is ready, even if no new model edit occurs. A hook never migrates
 the working database. The submission check remains a full, separate
 measurement.
 
+Retain the full project version and patch snapshot for every report. Check
+each tool's inputs twice, at completion and at dispatch. Project scans
+require the same tree and database state. File-scoped RuboCop checks bind
+the actual Ruby targets, behavioral rules, bundle and lockfile, baseline,
+project configuration and relevant Rails schema inputs. A documentation
+edit alone leaves this scope intact. In a mixed report, withhold only
+invalidated portions and retain the original item numbers. An uncertain
+result cannot establish a clean check. Keep the full submission scan
+independent of early delivery.
+
 Each fresh container has its own queue keyed by conversation and tool call.
 Send a current result to the author on the next invocation. If an
 unambiguous terminal child event is available before delivery, route the
@@ -181,6 +204,20 @@ still-current report to its parent once. The pinned integration treats
 child ended. Without a verified terminal signal the parent fallback is
 unavailable. Preserve stale reports, conflicting authors, unmatched changes,
 blocked attempts and undelivered reports at handoff as distinct events.
+The [CLI subagent lifecycle](https://antigravity.google/docs/subagents/?tab=cli)
+allows idle children to resume. With CLI 1.6.4 the parent route has only
+simulation coverage. The harness adds no model turn to obtain a receipt.
+
+For technical acceptance, match each applicable early plan by diagnostic ID
+and tool to a start and completion on its inputs before the first handoff.
+A deferred database check becomes applicable once readiness is observed.
+A clean measured run can pass execution without exercising delivery.
+Each warning needs an evidenced dispatch or a recorded reason for withholding
+it, including changed inputs, uncertain authorship or no further invocation.
+Require the intended recipient's native receipt for every dispatched item.
+Report `PASS`, `FAIL` and `NOT EXERCISED` separately for execution and
+delivery. Empty selections and revision-only runs cannot establish early
+execution. These acceptance checks leave grades unchanged.
 
 ### Diagnostic delivery
 
@@ -194,9 +231,9 @@ solver's new `USER_INPUT` and verify the whole text against the sent payload.
 Titles, model replies and old user messages do not suffice.
 
 Count each report item once per recipient, keeping reports from different
-invocations separate. Retain timestamps, uncertain timing and observed
-later edits. Missing proof of delivery does not establish that a model
-ignored a message. A partial transmission stays partial. Never ask the
+invocations separate. Retain timestamps, uncertain timing and the presence
+of a later model turn in the receiving conversation. Missing proof of
+delivery does not establish that a model ignored a message. A partial transmission stays partial. Never ask the
 model for an extra acknowledgment.
 
 ### Critic
@@ -217,11 +254,16 @@ temporary paths, logs and test database. It has no solver transcript, shared
 workspace, upstream history, reference solution, hidden tests or other runs.
 We compare both project trees again before any revision.
 
-One complete verdict is either `APPROVED` or a report specifying location,
-trigger, impact and suggested fix for each objection. We validate the
-presence of these fields. A manual audit determines whether the objections
-are substantive. If time remains, send only the final observations and a
-short revision instruction to the original conversation once. The solver
+Only an unambiguous standalone `APPROVED` ends the review with approval.
+Whitespace, a final period and simple Markdown emphasis, heading or code
+formatting are permitted. Any other nonblank final answer from a successful
+review is free-form feedback. This includes `NOT APPROVED` and approval
+followed by objections. No schema, field names or order are required.
+A human can later assess the substance. An empty answer or a broken
+transport is a technical failure. Quota and timeouts follow the rules below.
+Verify the original final response verbatim. If time remains, send the
+entire feedback with a short revision instruction to the original
+conversation once and verify the exact handoff. The solver
 decides which changes to make. There is no second review. Record commands,
 observed file reads inside and outside the diff, timing and verdict. A
 separate context can still share model errors with the original solver.
@@ -380,8 +422,16 @@ solution more heavily.
   defects fixed from repeated displays.
 - Track availability, expected selection, starts, completion, deferrals,
   failures, scope, diagnostics, intended and observed recipients, and
-  subsequent changes. Lack of a triggering edit and a failed trigger have
-  different meanings. Report observed native commands separately.
+  later model turns per item. Lack of a triggering edit and a failed
+  trigger have different meanings. Report observed native commands separately.
+- Compare `first.patch` and `final.patch` once per solution after verified
+  delivery of the complete first automatic report and a subsequent turn
+  by the original solver. Validate both hashes. Report `changed`,
+  `no_final_difference`, `unknown` for missing or conflicting evidence,
+  or `not_applicable` where the return or opportunity did not occur.
+  Equal patches can conceal intermediate work. A difference cannot identify
+  which warning prompted an edit. Never attribute a single change to all
+  items or infer a response from a later hook on another file.
 - Changes to protected files affect the secondary policy-adjusted score.
   A rejected write alone does not. Test weakening, mocks, skips and
   suppression indicators are review flags. The first valid benchmark
@@ -435,8 +485,8 @@ based on results.
 ## How to verify this record
 
 Use the [replication instructions](../README.md#quick-start) and the
-[validation record](validation-high-02.md). The annotated local tag
-`protocol-v1.0-high-02` carries the SHA-256 of the complete checksum list
+[validation record](validation-high-02.md). After the live pilot, the annotated local tag
+`protocol-v1.0-high-02` will carry the SHA-256 of the complete checksum list
 for this revision. Verify the historical lists at their own tags. A local
 tag supplies an integrity check. It supplies no independent timestamp.
 

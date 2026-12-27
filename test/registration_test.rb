@@ -3,9 +3,39 @@
 require_relative "../repro/registration"
 
 registration = JSON.parse(File.read("#{Repro::ROOT}/docs/protocol-v1.0.json"))
+runtime = Series::VERSIONS.fetch("runtime")
+raise "Source drift" unless registration["measurement_sha256"] == Series.files(Repro::ROOT,
+  %w[bin/* lib/**/*.rb docker/* modes/**/* Gemfile Gemfile.lock versions.yml])
+raise "Wrong execution contract" unless registration["runtime"] == runtime &&
+  registration["agy_cli"] == "1.6.4" && registration["model"] == "gemini-helium-high" &&
+  registration["shared_budget_minutes"] == 90 && registration["phase_reservations"] == false &&
+  !registration.key?("mode6_handoff_minutes") && registration["series_root"] == "work/high-02" &&
+  registration.values_at("scheduled_cells", "seed", "controls", "nested_human_controls") == [360, 295, 60, 24]
+cycle = registration.fetch("submission")
+raise "Wrong feedback contract" unless cycle["max_automatic_returns"] == [0, 0, 1, 1, 1, 1] &&
+  cycle.fetch("voluntary_check_limit").nil? && cycle["require_original_session"] && cycle["complete_report_required"]
+hooks = registration.fetch("hooks")
+raise "Wrong routing contract" unless hooks["recipient"] == "author" && hooks["live_child_forwarding"] == false &&
+  hooks["revalidate_at"] == %w[completion dispatch] && hooks["scope"] == "per_checker" &&
+  hooks["pilot_evidence"] == %w[plan start completion decision recipient_receipt] &&
+  hooks["checker_budget_seconds"] == 48 && hooks["require_each_numbered_item"]
+critic = registration.fetch("critic")
+raise "Wrong review contract" unless critic["reviews"] == 1 && critic["independent_read_only_project"] &&
+  critic["mandatory_format"] == false && critic["approval"] == "standalone_APPROVED" &&
+  critic["handoff"] == "verbatim_final_response" && critic["model"] == runtime.fetch("model")
+analysis = registration.fetch("analysis")
+raise "Wrong analysis contract" unless !analysis.key?("finding_clearance") && analysis["primary_family_size"] == 5 &&
+  analysis.dig("secondary", "contrast") == "hooks_minus_batch" && analysis.dig("secondary", "holm") == false &&
+  analysis.dig("reaction", "unit") == "solution" && analysis.dig("reaction", "requires") ==
+    %w[complete_automatic_receipt later_solver_turn verified_endpoint_patches] &&
+  analysis.dig("reaction", "states") == %w[changed no_final_difference unknown not_applicable]
+raise "Changed prior exposure" unless registration.dig("previous_registration", "included_in_main") == false &&
+  registration.dig("previous_registration", "graded") == 7 && registration.dig("previous_registration", "interrupted") == 1
+puts "Runtime, submission, routing, independent review and analysis contract verified"
 plan = Repro.design
 raise "Unexpected design" unless plan.fetch("cells").size == 360 && !plan.key?("inputs")
 raise "Unstable schedule" unless plan == Repro.design
+raise "Changed order" unless Digest::SHA256.hexdigest(JSON.generate(plan.fetch("cells"))) == registration.fetch("cell_order_sha256")
 controls = Repro.controls(plan)
 raise "Control set changed" unless Digest::SHA256.hexdigest(JSON.generate(controls)) ==
   registration.fetch("private_artifact_sha256").fetch("work/controls.json")

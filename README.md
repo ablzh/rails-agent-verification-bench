@@ -1,5 +1,7 @@
 # rails-agent-verification-bench
 
+> **High 02 is a candidate.** The first technical block stopped after four saved trials. The [validation record](docs/validation-high-02.md) separates those trials from the offline checks of the export fix. The six-mode pilot on the corrected revision and its registration are pending. The registration, tag and main-study steps below apply after those checks. The updated JSON is a candidate. Verify the preliminary JSON and its checksum list at the original tag.
+
 Reproducible verification layers, frozen prompts/skills, hooks, batch scheduler, automated post-handoff auditor, and statistical analyzer for comparing **6 external verification modes** on autonomous AI coding agents solving all **20 Rails Foundation Stage 2 feature tasks** on [`basecamp/fizzy`](https://github.com/basecamp/fizzy) (`8112b3d`).
 
 Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from git source `df6de103`, `solved` / fractional `reward` grading in a separate clean sandbox).
@@ -78,7 +80,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix feedback hook_routing session_evidence submission type_scope contrasts registration; do
+  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix feedback hook_inputs hook_readiness hook_routing reaction session_evidence submission type_scope contrasts registration; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -182,23 +184,25 @@ After the calibration in step 4 and separate approval for model use, run this bl
 
 ```sh
 umask 077
-bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot
-bundle exec ruby analysis/verify_sessions.rb work/high-02/pilot/runs > work/high-02/pilot/sessions.jsonl
-bundle exec ruby bin/audit work/high-02/pilot/runs
-bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot --export-only
-bundle exec ruby bin/analyze --pilot work/high-02/pilot/runs.csv
-bundle exec ruby bin/readiness --calibration work/high-02/calibration --pilot work/high-02/pilot
+bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot-02
+bundle exec ruby analysis/verify_sessions.rb work/high-02/pilot-02/runs > work/high-02/pilot-02/sessions.jsonl
+bundle exec ruby bin/audit work/high-02/pilot-02/runs
+bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot-02 --export-only
+bundle exec ruby bin/analyze --pilot work/high-02/pilot-02/runs.csv
+bundle exec ruby bin/readiness --calibration work/high-02/calibration --pilot work/high-02/pilot-02
 ```
 
-A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule work/high-02/pilot/schedule.json`. A separate lower-effort smoke test can use `--model gemini-helium-low` in another pilot directory. It cannot qualify the High series.
+A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule work/high-02/pilot-02/schedule.json`. A separate lower-effort smoke test can use `--model gemini-helium-low` in another pilot directory. It cannot qualify the High series.
 
 Run the live dashboard directly in the terminal. On macOS, wrapping the command in `/usr/bin/script` can leave its inner terminal at the original size after resizing. This can hide unchanged rows. Scroll to the bottom to see the live frame. For a persistent text log use `--no-dashboard` with output redirection.
 
 Changes under `bin/` or `lib/` change the series identity. Preserve the earlier pilot with its original revision. Before starting v1, recheck the pinned image and CLI, the OAuth and quota preflight inside the sandbox, the Docker lifecycle and browser probes, and the existing calibration with `bin/readiness --calibration`. Repeat calibration if the calibration inputs no longer match. Use a **new** output directory for a separately authorized six-mode technical pilot and repeat the pilot session checks, audit, export, pilot analysis and readiness check above. Never relabel previous trials.
 
+Readiness separately reports early Hooks execution and delivery as `PASS`, `FAIL` or `NOT EXERCISED`. A verified clean execution suffices when there are no warnings. An empty plan alone cannot qualify the block. The check follows each selected tool from plan to completion and every reported item to a documented skip or a complete native receipt. A missing start, lost warning or wrong recipient fails the check.
+
 The controls require 20 scored empty patches at zero and 20 full-credit reference patches with all 179 hidden checks passing. A visible failure legitimately short-circuits hidden tests. A missing verifier or incomplete inventory after a visible pass invalidates grading. The pilot has one six-mode block in an independent directory. Its scores never enter the main comparison.
 
-The reviewer receives the ticket in a fresh conversation. A verdict has to be `APPROVED` or include location, trigger, impact and fix for every objection. It can inspect files, run diagnostics and use `git diff --cached --binary`. The harness verifies the draft bytes before review and checks both worktrees again afterward. The external audit grades a distinct initial draft once and reuses the primary grade for an unchanged draft.
+The reviewer receives the ticket in a fresh conversation. Only standalone `APPROVED` with optional basic formatting ends the review as approved. The harness returns any other nonblank successful answer verbatim to the original solver once if time permits. It checks the reply, recipient and complete handoff. It can inspect files, run diagnostics and use `git diff --cached --binary`. The harness verifies the draft bytes before review and checks both worktrees again afterward. The external audit grades a distinct initial draft once and reuses the primary grade for an unchanged draft.
 
 ## Main study
 
@@ -275,7 +279,7 @@ For Sorbet, Batch and Hooks the unit of comparison is a submission at two time p
 
 To resume an interrupted audit, run the same `bin/audit` command. It reuses completed reports and successful measurements saved in `audit-progress.json`. An input or checksum mismatch stops reuse. Preserve the evidence and investigate before continuing. Never clear a checkpoint to obtain a different result. Review incomplete audits before reporting.
 
-We record successful guide reads, verification calls, hook events, delivery evidence, subsequent edits and remaining warnings. Missing evidence stays unknown. A delivered warning can remain unresolved for many reasons. We cannot infer intent from a transcript. Test weakening and suppression flags are heuristics. Policy scores depend on confirmed protected changes. A blocked write is recorded separately. A later reconciliation can detect background edits without identifying their author. A stopped turn alone cannot establish that a child conversation has ended.
+We record guide reads, verification calls, hook events, delivery evidence, later turns and remaining warnings. Hooks revalidate each checker at completion and dispatch. A documentation edit can leave local Ruby lint valid while invalidating a project scan. In modes 3–5, `revision_patch_change` compares verified endpoint patches once per solution after a complete automatic report and another solver turn. Equal patches can hide intermediate work. Missing evidence stays unknown. A delivered warning can remain unresolved for many reasons. We cannot infer intent from a transcript. Test weakening and suppression flags are heuristics. Policy scores depend on confirmed protected changes. A blocked write is recorded separately. A later reconciliation can detect background edits without identifying their author. A stopped turn alone cannot establish that a child conversation has ended.
 
 ## Interpretation fixed before the main study
 
