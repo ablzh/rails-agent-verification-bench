@@ -19,9 +19,14 @@ patch = Recorder.snapshot
 id = "verify-#{SecureRandom.hex(10)}"
 results = names.map { |name| Findings.run(name, override: overrides[name]) }
 failed = results.reject { |r| r["ok"] }.map { |r| r["checker"] }
-event = { event: "bin_verify", phase: "manual", mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
+stage = ARGV.first == "--report" && %w[first final].include?(ARGV[1]) ? ARGV[1] : "manual"
+event = { event: "bin_verify", phase: stage, mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
           ok: failed.empty?, failed_checkers: failed, checkers: results, patch_sha256: Digest::SHA256.hexdigest(patch),
           unchanged_during_check: patch == Recorder.snapshot }
 Recorder.emit("verify", event, dir: dir, patch: patch, id: id)
+if stage != "manual"
+  puts JSON.generate(event)
+  exit 0
+end
 puts Feedback.pages(event.transform_keys(&:to_s))
 exit(failed.empty? ? 0 : 1)

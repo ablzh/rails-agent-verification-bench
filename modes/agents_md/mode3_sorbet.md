@@ -1,3 +1,3 @@
 Run `bin/rails test` to verify your changes against the application test suite. You may update or add application tests when required by the feature ticket.
 
-This workspace includes Sorbet with pre-generated Tapioca RBIs. Run `bin/verify` to check your changes with `srb tc` (and update RBIs if you add migrations or DSL definitions) before finishing. Use `# typed: true` and comment-based RBS signatures (`#:`) or RBI files rather than `extend T::Sig` (`sorbet-runtime` is not in the application Gemfile).
+Sorbet and Tapioca are available. The checker applies at least typed: true to new and changed application Ruby files. Keep stricter levels. Add meaningful comment-based RBS signatures (#:) or RBI declarations for new methods and changed contracts where useful. You may run bin/verify to check types during development. The full type check runs at submission. If it reports new issues, you may receive the report for one revision and run bin/verify again as needed.

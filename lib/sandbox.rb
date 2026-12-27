@@ -1,10 +1,23 @@
 # frozen_string_literal: true
 
 require "lemans"
+require "shellwords"
 
 # Keep the pinned Lemans lifecycle and proxy. Setup never has public egress.
 # An internal network is needed before the proxy can be attached.
 class Stage2Sandbox < Lemans::Environments::Docker
+  # Lemans truncates fractional seconds. In GNU timeout a zero disables
+  # enforcement, so keep the exact positive deadline inside a rounded guard.
+  def exec(command, timeout: nil, **opts)
+    if timeout && timeout != timeout.to_i
+      raise ArgumentError, "Nonpositive timeout" unless timeout.positive?
+      seconds = format("%.9f", [timeout, 0.000000001].max)
+      command = "exec timeout #{seconds} bash -c #{Shellwords.escape(command)}"
+      timeout = timeout.ceil + 1
+    end
+    super(command, timeout:, **opts)
+  end
+
   def switch_network_policy!(policy)
     raise Lemans::ConfigError, "public network forbidden" if policy.public?
     return if network.to_h == policy.to_h

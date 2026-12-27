@@ -17,6 +17,7 @@ require File.join(Gem::Specification.find_by_name("lemans").gem_dir, "examples/a
 require_relative "provider"
 require_relative "timeout_quota"
 require_relative "check_environment"
+require_relative "submission"
 require_relative "critic"
 require_relative "telemetry"
 
@@ -27,7 +28,6 @@ module VerificationModes
   SNAP_DIR = "/run/verify-snapshots"
   HOOK_DIR = "/run/verify-hooks"
   RUNTIME = YAML.safe_load_file(File.join(ROOT, "versions.yml")).fetch("runtime")
-  MODE6_HANDOFF_SECONDS = RUNTIME.fetch("mode6_handoff_minutes") * 60
 
   def self.phase(name)
     Thread.current[:verification_control]&.event(:phase, phase: name)
@@ -61,6 +61,7 @@ module VerificationModes
     include Provider::Subscription
     include Critic
     include Telemetry
+    include Submission
 
     def install(task, env)
       super
@@ -69,35 +70,18 @@ module VerificationModes
       prepare_mode!(task, env, task.environment.workdir, @stratum, @hashes)
     end
 
-    def run(task, environment, history: nil, &log_collector)
-      @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + profile.timeout
-      environment = TimedEnvironment.new(environment, @deadline)
-      workdir = task.environment.workdir
-      extra_artifacts = {}
-      response = if mode_number == 6 && history.nil?
-        run_mode6_with_critic(task, environment, workdir, extra_artifacts, &log_collector)
-      else
-        initial = super
-        TimeoutQuota.check(initial, task, environment.timeout_output, extra_artifacts, :solver)
-      end
-      collect_metadata!(task, environment, workdir, response, extra_artifacts)
-      response.with(artifacts: response.artifacts.merge(extra_artifacts))
-    ensure
-      cleanup_workspace!(environment, workdir)
-    end
-
     private
 
     def mode_number = self.class::MODE_NUMBER
     def timeout = @override_timeout || super
 
     def command_for(task, id)
-      prompt = @revision_prompt || task.instruction
       args = ["agy", "--mode=accept-edits", "--dangerously-skip-permissions",
               "--output-format", "stream-json", "--print-timeout", "0", "--model", model]
       args += ["--conversation", id] if id
-      args += ["-p", prompt]
-      "cd #{Shellwords.escape(task.environment.workdir)} && #{subscription_command(args, workspace: true)}"
+      args += @revision_prompt ? ["--input-format", "stream-json"] : ["-p", task.instruction]
+      stdin = " < /run/revision-input" if @revision_prompt
+      "cd #{Shellwords.escape(task.environment.workdir)} && #{subscription_command(args, workspace: true)}#{stdin}"
     end
 
     def prepare_mode!(task, env, workdir, stratum, installed_hashes)
@@ -143,21 +127,18 @@ module VerificationModes
         SH
         install_bin_verify(env, workdir, "sorbet", installed_hashes)
         record_remote_hash(env, "#{workdir}/sorbet/config", installed_hashes)
-      when 4
+      when 4, 5
         env.exec!(<<~SH)
           set -eu
-          rm -rf /opt/verify/hooks
+          chmod 700 /opt/verify/checks/bin_verify
           ruby -rjson -e 'path = "/opt/verify/baseline.json"; File.write(path, JSON.generate(JSON.parse(File.read(path)).except("sorbet")))'
         SH
-        install_bin_verify(env, workdir, "batch", installed_hashes)
-      when 5
-        env.exec!(<<~SH)
-          set -eu
-          rm -f /opt/verify/checks/{database_consistency.yml,archspec.rb,bin_verify}
-          ruby -rjson -e 'path = "/opt/verify/baseline.json"; File.write(path, JSON.generate(JSON.parse(File.read(path)).slice("rubocop_rails")))'
-        SH
-        env.exec!("mkdir -p #{Shellwords.escape("#{workdir}/.agents")}")
-        upload_and_track(env, File.join(ROOT, "modes/hooks/hooks.json"), "#{workdir}/.agents/hooks.json", installed_hashes)
+        if mode_number == 5
+          env.exec!("mkdir -p #{Shellwords.escape("#{workdir}/.agents")}")
+          upload_and_track(env, File.join(ROOT, "modes/hooks/hooks.json"), "#{workdir}/.agents/hooks.json", installed_hashes)
+        else
+          env.exec!("rm -rf /opt/verify/hooks")
+        end
       end
 
       %w[.rubocop.yml .rubocop_todo.yml config/brakeman.ignore .database_consistency.yml .archspec.rb saas/AGENTS.md].each do |rel|
@@ -179,6 +160,7 @@ module VerificationModes
         chmod 444 /run/verification-base /run/verification-recorder.rb
         chown -R solver:solver #{w}
       SH
+      @review_base = ReviewWorkspace.tree(env) if mode_number == 6
       return unless [3, 4, 5].include?(mode_number)
       env.exec!(<<~SH)
         set -eu
@@ -197,7 +179,7 @@ module VerificationModes
         export VERIFY_MODE=#{verify_mode}
         export VERIFY_ROOT=/opt/verify
         export VERIFY_SNAPSHOT_DIR=#{SNAP_DIR}
-        exec ruby /opt/verify/checks/bin_verify "$@"
+        exec ruby /opt/verify/checks/bin_verify
       SH
       write_remote_file(env, "#{workdir}/bin/verify", wrapper)
       env.exec!("chmod 755 #{Shellwords.escape("#{workdir}/bin/verify")}")
@@ -222,9 +204,9 @@ module VerificationModes
     end
 
     def capture_working_diff(env, workdir)
-      command = %q{ruby -r/run/verification-recorder -e 'print Recorder.snapshot'}
+      command = %q{ruby -r/run/verification-recorder -e 'print Base64.strict_encode64(Recorder.snapshot)'}
       cmd = "cd #{Shellwords.escape(workdir)} && setpriv --reuid=solver --regid=solver --init-groups env HOME=/home/solver #{command}"
-      env.exec!(cmd).output
+      Base64.strict_decode64(env.exec!(cmd).output)
     end
 
     def download_dir_artifacts(env, remote_dir, prefix, extra_artifacts)

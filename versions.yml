@@ -19,7 +19,6 @@ runtime:
   agy_linux_arm64_sha256: b7af02535434b311c945e491d821934880ccb498b888685854239e801c0f9650
   model: "gemini-helium-high"
   trial_timeout_minutes: 90
-  mode6_handoff_minutes: 75
   hook_timeout_seconds: 60
   repetitions_per_cell: 3
   bootstrap_seed: 295
@@ -42,9 +41,9 @@ mode2_frozen_date: "2026-12-17"
 frozen_digests:
   modes/agents_md/mode1_baseline.md: f72e3976727bb84d6e4dbcbea62dc63b8dea353f992d79729d9335b02dab18ac
   modes/agents_md/mode2_skills.md: 46b23d1962517a31c43be35c95466df163d9e27c7ea3552ad7235a2ab32bc910
-  modes/agents_md/mode3_sorbet.md: a8feedcde1407212c85db0e3dd31259540f1c4051a277d315d50324b0e5a0bcb
-  modes/agents_md/mode4_batch.md: 9bfb05d9bf7ced2d8dd688accbc4f76a6839cf34dd91aa36d8827641f63b2e24
-  modes/agents_md/mode5_hooks.md: 692adf8c87bd74d4bf2e32d968edf83c3d6d63c27deda674c19f05ac8dfa03da
+  modes/agents_md/mode3_sorbet.md: 0d7f2818938e3e4d93dd15bf0b4871815f3ec63ea6f8ba9e91522207a0b60a47
+  modes/agents_md/mode4_batch.md: b7b6b10058552ba8b2acf0f51e5fdd19348b44c6ec58f5768e83bf02a0ed0b8b
+  modes/agents_md/mode5_hooks.md: 3759fef287a2a44894d304a97947d933b6b166bd69d95c18ad1e2c706d063286
   modes/agents_md/mode6_critic.md: f72e3976727bb84d6e4dbcbea62dc63b8dea353f992d79729d9335b02dab18ac
   modes/skills/rails-auth-api-security/SKILL.md: b20c8fa20870a1518e32edaa0e0ef6f649ca5f7aed26d9566b52af0425c557f1
   modes/skills/rails-browser-testing/SKILL.md: 17310b366419383464f3d8a45c544465dc378dd5b7cfe34562ba63a871cbb373

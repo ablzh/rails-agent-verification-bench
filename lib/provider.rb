@@ -55,6 +55,18 @@ module Provider
     env&.stop
   end
 
+  def review_sandbox(task)
+    network = task.config.agent.environment.network
+    raise "Invalid review network" unless network.allowlist? && !network.hosts.include?("*")
+    env = Stage2Sandbox.new(image: task.environment_image, resources: task.environment.resources,
+      labels: { "lemans.phase" => "agent" }, network: Lemans::Config::NetworkPolicy.new("none"))
+    env.start
+    Lemans::Trial::Setup.new(task, files: task.setup.files, commands: task.setup.commands, seed: task.seed?).execute!(env)
+    yield env, -> { env.switch_network_policy!(network) }
+  ensure
+    env&.stop
+  end
+
   def run_as_solver(home, command)
     dir = Shellwords.escape(home)
     "chown -R solver:solver #{dir} && exec setpriv --reuid=solver --regid=solver --init-groups --no-new-privs env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENAI_USE_VERTEXAI HOME=#{dir} #{command}"

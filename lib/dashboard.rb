@@ -9,6 +9,7 @@ class Dashboard
   MODES = %w[Baseline Skills Sorbet Batch Hooks Critic].freeze
   PHASES = { "checking" => "Checking quota", "starting" => "Starting attempt",
              "environment_setup" => "Environment setup", "agent" => "Solve",
+             "review_setup" => "Review setup", "first_check" => "First submission checks", "final_check" => "Final checks",
              "critic" => "Critic", "revision" => "Revision", "submission" => "Submission",
              "verifier" => "Grading", "saving" => "Saving artifacts" }.freeze
   SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -47,10 +48,10 @@ class Dashboard
     when :phase
       end_wait(now)
       key = data.fetch(:phase).to_s
-      @agent_start = now if key == "agent"
+      @agent_start ||= now if key == "agent"
       @elapsed = now - @agent_start if key == "submission" && @agent_start
       @phase = PHASES.fetch(key, "Working")
-      @handoff << @phase if @trial&.dig(:mode) == 6 && %w[agent critic revision].include?(key)
+      @handoff << @phase if @handoff.last != @phase && @trial&.dig(:mode) == 6 && %w[agent critic revision].include?(key)
       @phase
     when :quota
       @windows = data[:windows]

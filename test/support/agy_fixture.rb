@@ -34,6 +34,10 @@ module FakeCritic
     parse_quota("Gemini\tFive Hour Limit Remaining\t#{five}%\t#{reset}\nGemini\tWeekly Limit Remaining\t#{week}%\t#{reset}")
   end
 
+  def review_sandbox(*)
+    yield Thread.current.fetch(:env), -> {}
+  end
+
   def sandbox(*)
     yield Thread.current.fetch(:env)
   end
@@ -49,13 +53,14 @@ class InMemoryRunner
     output = case command
              when /agy --version/ then "1.6.4"
              when /changed_rb_files/ then "{}"
-             when /Recorder.snapshot/ then "diff --git a/file b/file"
+             when /Recorder\.snapshot/ then Base64.strict_encode64("diff --git a/file b/file")
+             when /ls-files/ then "a" * 64
              else ""
              end
     Receipt.new(output, 0, 0)
   end
   def upload(*args)
-    return unless args.last == "/run/review-prompt"
+    return unless ["/run/review-prompt", "/run/revision-input"].include?(args.last)
     line = File.readlines(args.first)
     Thread.current[:prompt] = line.map do |row|
       data = JSON.parse(row)
@@ -65,8 +70,15 @@ class InMemoryRunner
   end
   def exec(command, timeout: nil, **)
 
+    if command.include?("bin_verify --report")
+      phase = command.split.last
+      event = { phase:, snapshot_id: "example", unchanged_during_check: true,
+                checkers: [{ checker: "sorbet", ok: true, findings: [] }],
+                patch_sha256: Digest::SHA256.hexdigest("diff --git a/file b/file") }
+      return Receipt.new(JSON.generate(event), 1, 0)
+    end
     return Receipt.new("", 0, 0) unless command.include?("agy --mode")
-    kind = command.include?("lemans-critic") ? :critic : (command.include?("--conversation") ? :revision : :initial)
+    kind = command.include?("/run/review-prompt") ? :critic : (command.include?("--conversation") ? :revision : :initial)
     argv = Shellwords.split(command.split(" && ").last)
     raise "Wrong model for #{kind}" unless argv.count("--model") == 1 && argv.fetch(argv.index("--model") + 1) == MODEL
     settings = JSON.parse(argv.fetch(argv.index("--settings") + 1))
@@ -76,23 +88,25 @@ class InMemoryRunner
     @calls << [kind, timeout]
     factor = kind == :revision ? 2 : 1
     usage = { input_tokens: 10*factor, output_tokens: 5*factor, cache_read_tokens: 20*factor, thinking_tokens: 1*factor, total_tokens: 15*factor }
-    lines = [JSON.generate(event: "init", conversation_id: ID)]
+    id = kind == :critic ? ID.sub("1234", "5678") : ID
+    Thread.current[:virtual] += (kind == :initial ? @first : 300) if Thread.current[:virtual]
+    lines = [JSON.generate(event: "init", conversation_id: id)]
     if Thread.current[:stall] == kind
       lines.clear if Thread.current[:no_init]
       lines.concat(Array(Thread.current[:diagnostics]))
       return Receipt.new(lines.join("\n"), timeout, 124)
     end
     if Thread.current[:reply] == :"quota_#{kind}"
-      lines << JSON.generate(event: "result", result: { conversation_id: ID, status: "ERROR", usage: usage, error: "Model quota exceeded" })
+      lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR", usage: usage, error: "Model quota exceeded" })
       return Receipt.new(lines.join("\n"), 60, 1)
     end
     if kind == :critic && Thread.current[:reply] == :timeout
       return Receipt.new(lines.join("\n"), 300, 124)
     end
-    if kind == :initial && @first == 4500
+    if kind == :initial && @first == 5400
       return Receipt.new(lines.join("\n"), @first, 124)
     end
-    lines << JSON.generate(event: "result", result: { conversation_id: ID, status: "SUCCESS", usage: usage, response: kind == :critic ? Thread.current[:reply] : "done" })
+    lines << JSON.generate(event: "result", result: { conversation_id: id, status: "SUCCESS", usage: usage, response: kind == :critic ? Thread.current[:reply] : "done" })
     Receipt.new(lines.join("\n"), kind == :initial ? @first : 300, 0)
   end
 end
