@@ -2,8 +2,12 @@
 
 **27 December 2026 UTC · Subscription quota interruption**
 
-We adopted this amendment after 15 valid grades and before any further
-collection. The [original protocol](protocol-v1.0.md) and its
+We adopted and refined this amendment after 15 valid grades and before
+any further collection. The first edition at commit
+`5f88ac90b02862a4092bbb3a270adb5350697c7d` used diagnostic wording.
+No main trials used that intermediate runner. This edition replaces the
+wording test with the evidence rule below. The
+[original protocol](protocol-v1.0.md) and its
 [registration](protocol-v1.0.json) remain at `protocol-v1.0-high-02`,
 commit `1a63658a11c7c74edd6ba245230c37edacddd9fa`. The
 [execution record](protocol-v1.0-high-02-addendum-01.json) identifies the
@@ -30,16 +34,43 @@ session, logs and usage, including 64 model responses, without assigning a
 score. Its matcher missed the word order and classified the interruption
 as an unresolved `agent_error`.
 
-## Recognition and recovery
+There was **no post-error usage reading** for that attempt. We preserve
+the original adjudication for that one receipt under the original schedule
+and evidence digest. A later usage reading determines when the retry can
+start. It cannot establish a historical balance.
 
-The correction implements the existing confirmed-quota rule. It recognizes
-explicit quota rejections in both word orders, including the CLI and critic
-error prefixes. A generic 429, a capacity message or a partial usage
-threshold alone cannot authorize a retry. At a deadline the runner checks
-only diagnostics from that invocation, including the CLI's standalone HTTP
-error and failed result fields. It still requires an explicit rejection
-and an empty quota window. Text from the model and tools cannot supply that
-evidence. Ambiguous cases still stop before grading.
+## Evidence required for subsequent attempts
+
+This rule supersedes text-based recognition for both failed CLI calls and
+deadlines. After a solver, critic or revision call fails or times out, the
+runner requests a fresh `agy usage` reading before any grade or further
+phase, regardless of the error message. Successful calls and verifier-only
+retries do not trigger this probe.
+
+An automatic quota retry requires **all three** conditions.
+
+1. The current invocation has a native HTTP diagnostic with `code_kind`
+   equal to `http` and numeric `error_code` equal to `429`.
+2. That same record has `status` equal to `RESOURCE_EXHAUSTED`.
+3. The post-call reading contains trustworthy remaining percentages and
+   future reset times for both `5h` and `weekly`. At least one is at 0%.
+
+We never join fields across records or use an earlier invocation, prompt,
+model output or tool result to authorize a retry. Error wording cannot
+authorize a retry or veto the three conditions. Conflicting diagnostics,
+an expired preflight, missing or stale measurements, or a failed call with
+two positive balances stop the series without grading or automatic retry.
+An ordinary timeout with two positive windows, no crossed reset and no
+throttling signal retains the original grading rule.
+
+The receipt covers `timeout_quota.json` for both errors and deadlines.
+It records the phase, trigger, diagnostic classification, preflight,
+probe times, returned windows when available, and decision. On resume
+the runner checks the corresponding invocation log and saved evidence
+at the measurement time. It cannot use the current balance to overturn
+an ambiguous failure.
+
+## Recovery
 
 1. Keep all 15 first grades and all 16 original attempts in place. Preserve
    the original error and usage for cell 16, attempt 001. Count it as a quota
@@ -76,7 +107,7 @@ separate. Raw data remain private.
 
 The model `gemini-helium-high`, CLI, tasks, modes, prompts, images, isolation,
 time budgets, grading, analysis, seed 295 and 60/24 controls are unchanged.
-Offline simulations exercise explicit and ambiguous diagnostics, both
+Offline simulations exercise unfamiliar error messages, conflicting codes, both
 windows, stop and resume, fresh retries, verifier-only recovery, rejection
 of altered inputs and the two execution IDs. These tests cannot establish
 future provider availability.

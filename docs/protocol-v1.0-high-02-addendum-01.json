@@ -3,9 +3,11 @@
   "addendum": "01",
   "original_tag": "protocol-v1.0-high-02",
   "original_commit": "1a63658a11c7c74edd6ba245230c37edacddd9fa",
-  "runner_commit": "b948bcbf350b39f88784140c33ced8775528e29d",
+  "previous_addendum_commit": "5f88ac90b02862a4092bbb3a270adb5350697c7d",
+  "main_attempts_between_editions": 0,
+  "runner_commit": "9a1dd9cb7d7a30b1a1bdfd912942e73666a2d930",
   "original_series": "2378f5f62666e73c23e5a5e0ea7e8da7abedefc22fe19659fd6e8512dbd0f916",
-  "continuation_series": "0ac43515d51699308ce1ce01f3e428ab1ce616ed01f369ffa3106c41fe486e02",
+  "continuation_series": "7f35467f761127a160a738929e2af1348a56c03456b5651d1758590a6dadbdb5",
   "model": "gemini-helium-high",
   "agy_cli": "1.6.4",
   "scheduled_cells": 360,
@@ -14,17 +16,44 @@
   "retry_cell": "r1__ft-active-storage-tracking__mode2-skills",
   "interrupted_at_utc": "2026-12-27T16:17:12Z",
   "retry_from_attempt": 1,
+  "interrupted_receipt_sha256": "4f2c5ec158e05a63aed329b1d8b36a2a81474e6f4a44699022c331cb07ca63e0",
+  "historical_post_error_reading": false,
+  "subsequent_quota_retry": {
+    "required_diagnostic": {
+      "code_kind": "http",
+      "error_code": 429,
+      "status": "RESOURCE_EXHAUSTED"
+    },
+    "same_invocation_and_record": true,
+    "probe_after": [
+      "solver_error",
+      "critic_error",
+      "revision_error",
+      "solver_timeout",
+      "critic_timeout",
+      "revision_timeout"
+    ],
+    "fresh_windows_required": [
+      "5h",
+      "weekly"
+    ],
+    "minimum_empty_windows": 1,
+    "message_can_authorize_retry": false,
+    "ambiguous": "stop_ungraded"
+  },
   "retry_action": "quota",
   "max_retries_per_cell": 3,
   "shared_budget_minutes": 90,
   "schedule_sha256": "c6dfb67239156f572b4c26d8af6f473c867757c067ff7265f9b61a917078083f",
   "evidence_sha256": "58358f13cd53cf7a707b224308315e2c91d1eb8ad22d0136288b923be489e542",
-  "normalized_bench_sha256": "c2514b33a13cb2d318da53080af87a1bbd99d8198fe84f78b59d71c0fafeebfb",
+  "normalized_bench_sha256": "91b511e1ccbd93bc0312bb171bf4bf27c98d059bff198877b6a491c679341839",
   "measurement_changes_sha256": {
-    "lib/provider.rb": "b72eec6c69dde7806080550fda29475086b0df04847d8dfe0751d42688955779",
-    "lib/quota_continuation.rb": "37159915b163b3bbe57485e5fa528b68608036169efaa084f24e49c7ee5485e7",
+    "lib/critic.rb": "323efe8ac66bf2cde96b300a4d7846758a00893c7356fee965debc0ab3353a32",
+    "lib/provider.rb": "ba40ce2c917e7a163cfda59160035c65906119e609eadb352b2821dc75daa8f2",
+    "lib/quota_continuation.rb": "454e6fb635618fc4d721ef495c20ef076c17a031598b6ae243c03d18b1ffd959",
     "lib/results.rb": "70e5efac2c7a2367a0ca3c13b6530349a1625be6af12fe1a4459631dcca01df8",
-    "lib/series.rb": "f60ae130696e8cf36fdf30d77dc4602afee24396f411eae742a93e33bf8760fc",
-    "lib/timeout_quota.rb": "254d3d1172fefdfa4ed66b2f3d5d7ffccb4d76eb593547e14591eebfbc07bc16"
+    "lib/series.rb": "c36202eb100015ae3bc5babbb65e1fde5a77d46492d4f75d865a48559765f74e",
+    "lib/submission.rb": "5f7addf8ac83ffd0acbde7717f817229df53557a6bdb8b84eeb0cd61f38a9253",
+    "lib/timeout_quota.rb": "3d5ce571e93fdd648b4f055d4ddc2a2e78b9fee59c74e3d95fceda3286d56934"
   }
 }

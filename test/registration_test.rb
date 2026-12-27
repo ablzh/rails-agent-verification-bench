@@ -7,7 +7,17 @@ runtime = Series::VERSIONS.fetch("runtime")
 amendment = QuotaContinuation.registration
 changes = amendment.fetch("measurement_changes_sha256")
 raise "Unexpected measurement changes" unless changes.keys.sort ==
-  %w[lib/provider.rb lib/quota_continuation.rb lib/results.rb lib/series.rb lib/timeout_quota.rb]
+  %w[lib/critic.rb lib/provider.rb lib/quota_continuation.rb lib/results.rb lib/series.rb lib/submission.rb lib/timeout_quota.rb]
+prior = JSON.parse(Repro.git(Repro::ROOT, "show", "#{amendment.fetch('previous_addendum_commit')}:#{QuotaContinuation::RECORD}"))
+fixed = %w[original_series schedule_sha256 evidence_sha256 retry_cell interrupted_at_utc graded_at_amendment]
+raise "Changed historical recovery" unless prior.values_at(*fixed) == amendment.values_at(*fixed) &&
+  amendment["main_attempts_between_editions"] == 0 && amendment["historical_post_error_reading"] == false &&
+  amendment.fetch("interrupted_receipt_sha256").match?(/\A[a-f0-9]{64}\z/)
+rule = amendment.fetch("subsequent_quota_retry")
+raise "Wrong quota rule" unless rule.fetch("required_diagnostic") == VerificationModes::TimeoutQuota::HTTP &&
+  rule["same_invocation_and_record"] && rule["message_can_authorize_retry"] == false && rule["minimum_empty_windows"] == 1 &&
+  rule["fresh_windows_required"] == %w[5h weekly] && rule["ambiguous"] == "stop_ungraded" &&
+  rule["probe_after"] == %w[solver_error critic_error revision_error solver_timeout critic_timeout revision_timeout]
 raise "Source drift" unless registration.fetch("measurement_sha256").merge(changes) == Series.files(Repro::ROOT,
   %w[bin/* lib/**/*.rb docker/* modes/**/* Gemfile Gemfile.lock versions.yml])
 raise "Wrong amendment" unless amendment.fetch("original_series") == registration.fetch("series") &&
