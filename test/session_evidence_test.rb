@@ -73,3 +73,8 @@ Dir.mktmpdir do |dir|
   end
 end
 puts "Revision identity, first transcript, complete user input and snapshot hashes enforced"
+
+rows = [{ "started_at" => 100, "timestamp" => 105 }, { "started_at" => 103, "timestamp" => 111 }]
+raise unless ProcessMetrics.union_duration(rows) == 11
+raise if ProcessMetrics.union_duration(rows + [{}])
+puts "Overlapping check intervals counted once, missing time kept unknown"

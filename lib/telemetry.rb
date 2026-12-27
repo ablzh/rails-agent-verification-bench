@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "session_evidence"
+require_relative "process_metrics"
 
 module VerificationModes
   module Telemetry
@@ -18,6 +19,7 @@ module VerificationModes
       reports = verify + hooks.select { |h| h["checkers"] }
       revision_start = JSON.parse(artifacts.fetch("phases.json", "{}"))["revision_start"]
       occurrences = Delivery.trace(raw, reports, revision_start:)
+      ProcessMetrics.delivery_time(occurrences, @phases, hooks)
       artifacts["delivery.json"] = JSON.pretty_generate(occurrences)
       unconfirmed = occurrences.select { |f| f["receipts"].empty? && f["phase"] != "final" }
       messages = Delivery.messages(raw, revision_start)
@@ -42,6 +44,8 @@ module VerificationModes
         mode_number: mode_number, mode_name: name, task: task.name, stratum: @stratum[:slug],
         cli_version: raw["version"], models: VerificationModes.models(raw), thinking_tokens: counters["thinking_tokens"],
         known_thinking_tokens: counters["known_thinking_tokens"], missing_thinking_sessions: counters["missing_thinking_sessions"],
+        native_checks: ProcessMetrics.before_submission(raw, @phases),
+        review_calls: (ProcessMetrics.review(sessions.last, artifacts["critic_initial.patch"]) if sessions.size == 2),
         installed_skills: installed, skills_read: reads.map { |r| r["skill"] }.uniq, skill_reads: reads,
         tampered_files: tampered, delivered_ids: delivered, verify_delivered_ids: verify_delivered, delivery_unconfirmed: unconfirmed.map { |f| f.values_at("id", "number") },
         blocked_writes: hooks.count { |e| e["event"] == "write_blocked" },

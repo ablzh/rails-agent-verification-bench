@@ -112,6 +112,7 @@ module SessionEvidence
     reports.each { |row| verify_snapshot!(dir, "verify", row) }
     hooks.select { |row| row["checkers"] }.each { |row| verify_snapshot!(dir, "hooks/snapshots", row) }
     expected = Delivery.trace(raw, reports + hooks.select { |h| h["checkers"] }, revision_start: phases["revision_start"])
+    ProcessMetrics.delivery_time(expected, phases, hooks)
     raise "Delivery evidence mismatch" unless Results.read("#{dir}/delivery.json") == expected
     phases
   end

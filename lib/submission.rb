@@ -57,6 +57,7 @@ module VerificationModes
       response = timed(:agent) { @invoke.call(history, &log) }
       response = TimeoutQuota.check(response, task, env.timeout_output, @artifacts, :solver)
       @phases["solver"] = response.outcome.status.to_s
+      @phases["first_at"] = Time.now.utc.iso8601(6) if !response.error? && !response.outcome.agent_timeout?
       @phases["initial_usage"] = response.usage.to_h
       if mode_number == 6
         response = run_mode6_with_critic(task, env, response, @artifacts)

@@ -4,6 +4,7 @@ require "csv"
 require "digest"
 require "fileutils"
 require "json"
+require_relative "process_metrics"
 
 # One row per scheduled cell, including a missing measurement. Individual attempts
 # remain in immutable, sequentially numbered subdirectories.
@@ -84,15 +85,16 @@ module Results
   def attempt_row(cell, attempt, metadata, result)
     action = metadata["action"]
     usage = action == "reverify" ? {} : result.fetch("usage", {})
+    resources = action == "reverify" ? {} : read(File.join(attempt, result["model"], result["trial"], "resources.json"))
     [cell["cell_id"], File.basename(attempt), action, result["trial"], result.dig("outcome", "name") || "interrupted",
      result.dig("outcome", "scored"), *usage.values_at("input_tokens", "output_tokens", "cached_tokens", "steps"), result["duration"],
-     metadata["series"]]
+     metadata["series"], *resources.values_at("thinking_tokens", "known_thinking_tokens", "missing_thinking_sessions")]
   end
 
   def export_attempts(root, csv, plan, cached = nil)
     path = csv.delete_suffix(".csv") + "-attempts.csv"
     CSV.open("#{path}.tmp", "w") do |out|
-      out << %w[cell_id attempt action trial outcome scored input_tokens output_tokens cached_tokens steps duration_s execution_series]
+      out << %w[cell_id attempt action trial outcome scored input_tokens output_tokens cached_tokens steps duration_s execution_series thinking_tokens known_thinking_tokens missing_thinking_sessions]
       plan["cells"].each do |cell|
         if cached
           cached.fetch(cell["cell_id"]).each { |row| out << row }
@@ -142,6 +144,9 @@ module Results
     critic = dir ? read("#{dir}/critic.json") : {}
     verify = dir ? events("#{dir}/verify/events.jsonl") : []
     hooks = dir ? events("#{dir}/hooks/events.jsonl") : []
+    timing = dir ? read("#{dir}/phases.json") : {}
+    delivery = dir && File.file?("#{dir}/delivery.json") ? read("#{dir}/delivery.json") : []
+    early = delivery.select { |row| row["phase"] == "hook" }
     scored = result.dig("outcome", "scored") == true
     reward = result["reward"] if scored
     raise "Invalid score for #{cell["cell_id"]}" if scored && !(Numeric === reward && reward.between?(0, 1))
@@ -163,7 +168,7 @@ module Results
       status: scored ? "terminal" : (dir ? "ungraded" : "missing"), outcome_name: result.dig("outcome", "name"),
       first_reward: reward,
       scored:, solved:, reward:, policy_clean: policy, policy_reward: (policy ? reward : 0.0 unless policy.nil?),
-      duration_s: result["duration"], agent_seconds: phases["agent"], verifier_time_s: phases["verifier"],
+      duration_s: result["duration"], agent_seconds: timing["elapsed_s"] || phases["agent"], verifier_time_s: phases["verifier"],
       steps: usage["steps"], input_tokens: usage["input_tokens"], output_tokens: usage["output_tokens"],
       cached_tokens: usage["cached_tokens"], thinking_tokens: meta["thinking_tokens"],
       estimated_cost_usd: usage["estimated_cost_usd"], billed_cost_usd: usage["billed_cost_usd"],
@@ -171,12 +176,12 @@ module Results
       sorbet_changed_rb: coverage["changed_rb_files"], sorbet_typed_rb: coverage["typed_true_or_above"],
       sorbet_excluded_rb: coverage["excluded"], edited_after_verify: meta["edited_after_verify"],
       verify_runs: (verify.size if dir), verify_seconds: (verify.sum { |e| Array(e["checkers"]).sum { |r| r["duration_s"].to_f } } if dir),
-      hook_findings: (hooks.count { |e| e["event"] == "diagnostic_generated" } if dir),
-      hook_delivered: meta["delivered_ids"]&.size, hook_blocked: (hooks.count { |e| e["event"] == "write_blocked" } if dir),
+      hook_findings: (early.size if dir),
+      hook_delivered: (early.count { |item| item["receipts"].any? } if dir), hook_blocked: (hooks.count { |e| e["event"] == "write_blocked" } if dir),
       critic_verdict: critic["verdict"], critic_status: critic["status"], critic_initial_reward: audit["critic_initial_reward"],
       audit_status: audit["status"], audit_new_findings: audit["total_new_findings"],
       test_weakened_flags: audit["test_weakened_flags"]&.size, silencing_flags: audit["silencing_flags"]&.size,
-      execution_series: execution
+      execution_series: execution, **ProcessMetrics.columns(audit, hooks, verify, timing, delivery, meta)
     }
   end
 

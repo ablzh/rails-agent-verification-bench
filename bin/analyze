@@ -219,36 +219,35 @@ def analyze_cells(cells, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: 
   raw_p = {}
   contrasts = {}
 
-  compare_modes.each do |mode|
+  compare = lambda do |mode, reference|
     blocks = tasks.map do |task|
       (1..reps).map do |rep|
         p_k = cells.dig([task, mode, rep], :solved) ? 1 : 0
-        p_1 = cells.dig([task, 1, rep], :solved) ? 1 : 0
+        p_1 = cells.dig([task, reference, rep], :solved) ? 1 : 0
         p_k - p_1
       end
     end
 
     task_int_diffs = blocks.map(&:sum)
     task_rate_diffs = task_int_diffs.map { |d| d.fdiv(reps) }
-    raw_p[mode] = sign_flip_p(task_int_diffs)
+    raw_p[mode] = sign_flip_p(task_int_diffs) if reference == 1
 
     s_k = stats[mode][:passes]
     m_k = stats[mode][:missing]
-    s_1 = stats[1][:passes]
-    m_1 = stats[1][:missing]
+    s_1 = stats[reference][:passes]
+    m_1 = stats[reference][:missing]
 
     ratios = tasks.filter_map do |task|
       t_k = (1..reps).filter_map { |r| cells.dig([task, mode, r], :agent_seconds) }
-      t_1 = (1..reps).filter_map { |r| cells.dig([task, 1, r], :agent_seconds) }
+      t_1 = (1..reps).filter_map { |r| cells.dig([task, reference, r], :agent_seconds) }
       med_1 = median(t_1)
       next if t_k.empty? || med_1.nil? || med_1 <= 0
 
       median(t_k) / med_1
     end
 
-    contrasts[mode] = {
+    {
       delta: (s_k - s_1).fdiv(total_per_mode),
-      raw_p: raw_p[mode],
       within_ci: within_task_bootstrap_ci(blocks, reps: reps, draws: draws, seed: seed),
       task_ci: whole_task_bootstrap_ci(task_rate_diffs, stat: :mean, draws: draws, seed: seed),
       missing_bounds: [(s_k - s_1 - m_1).fdiv(total_per_mode), (s_k + m_k - s_1).fdiv(total_per_mode)],
@@ -257,10 +256,14 @@ def analyze_cells(cells, reps: 3, draws: BOOTSTRAP_DRAWS, seed: SEED, expected: 
     }
   end
 
+  compare_modes.each do |mode|
+    contrasts[mode] = compare.call(mode, 1).merge(raw_p: raw_p.fetch(mode))
+  end
+  additional = compare.call(5, 4)
   adj = holm_bonferroni(compare_modes.map { |m| raw_p[m] })
   compare_modes.each_with_index { |m, i| contrasts[m][:holm_p] = adj[i] }
 
-  { tasks: tasks, reps: reps, total_per_mode: total_per_mode, stats: stats, contrasts: contrasts }
+  { tasks: tasks, reps: reps, total_per_mode: total_per_mode, stats: stats, contrasts: contrasts, hooks_minus_batch: additional }
 end
 
 def fmt_pct(x) = format("%.1f%%", x * 100.0)
@@ -302,7 +305,59 @@ def render_markdown(res)
     end
   end
 
+  c = res.fetch(:hooks_minus_batch)
+  lines << ""
+  lines << "**Secondary paired estimate for Hooks minus Batch**"
+  lines << ""
+  lines << "#{fmt_pp(c[:delta])} with within-ticket 95% CI #{fmt_ci(c[:within_ci])}, whole-ticket 95% CI #{fmt_ci(c[:task_ci])} and missing-grade bounds #{fmt_ci(c[:missing_bounds])}. This estimate is outside the five primary Holm tests."
   lines.join("\n")
+end
+
+def render_diagnostics(data, n)
+  return unless data.headers.include?("first_sorbet_state")
+  puts "## Diagnostic observations", ""
+  puts "The unit is a scheduled submission. Rates use measured states. Counts of missing states include suppression risks and lost coverage. Transitions use comparable pairs.", ""
+  puts "| Mode | Tool | Clean at first | Clean at final | Pairs | Warnings to clean | Clean to warnings | Missing first / final |"
+  puts "|---|---|---|---|---|---|---|---|"
+  notes = []
+  (3..5).each do |mode|
+    rows = data.select { |r| r["mode_number"].to_i == mode }
+    tools = mode == 3 ? ["sorbet"] : %w[database_consistency archspec rubocop_rails brakeman all]
+    tools.each do |name|
+      states = rows.map { |r| %w[first final].map { |phase| r["#{phase}_#{name}_state"] } }
+      known = %w[clean warnings]
+      pairs = states.select { |pair| (pair - known).empty? }
+      missed = []
+      rates = %w[first final].each_with_index.map do |phase, i|
+        observed = states.map { |pair| pair[i] }.select { |v| known.include?(v) }
+        missed << n - observed.size
+        reasons = rows.filter_map do |r|
+          state = r["#{phase}_#{name}_state"]
+          next if known.include?(state)
+          r["#{phase}_#{name}_reason"] || state || "missing"
+        end
+        reasons.concat(["absent_cell"] * (n - rows.size))
+        notes << "#{MODES[mode]} / #{name} / #{phase} — " + reasons.tally.map { |r, k| "#{r} (#{k})" }.join(", ") unless reasons.empty?
+        observed.empty? ? "—" : "#{observed.count("clean")}/#{observed.size}"
+      end
+      puts "| #{MODES[mode]} | #{name} | #{rates.join(" | ")} | #{pairs.size} | #{pairs.count(%w[warnings clean])} | #{pairs.count(%w[clean warnings])} | #{missed.join(" / ")} |"
+    end
+  end
+  puts "", "### Missing diagnostic observations", "", notes.map { |note| "- #{note}" } if notes.any?
+  puts "", "### Resources", ""
+  puts "Medians show the number of recorded cells in parentheses. Hook waiting uses the union of synchronous intervals. Full checks and voluntary commands may overlap with agent work. Thinking totals require complete coverage.", ""
+  columns = %w[agent_seconds hook_wait_s first_check_s final_check_s verifier_time_s input_tokens cached_tokens output_tokens thinking_tokens]
+  puts "| Mode | #{columns.join(" | ")} |"
+  puts "|" + "---|" * (1 + columns.size)
+  MODES.each do |number, label|
+    rows = data.select { |r| r["mode_number"].to_i == number && !parse_bool(r["solved"]).nil? }
+    fields = columns.map do |name|
+      values = rows.filter_map { |r| parse_float(r[name]) }
+      values.empty? ? "—" : "#{median(values).round(2)} (#{values.size})"
+    end
+    puts "| #{label} | #{fields.join(" | ")} |"
+  end
+  puts ""
 end
 
 def run_self_test
@@ -392,6 +447,7 @@ if __FILE__ == $PROGRAM_NAME
       subset = cells.reject { |(task, _, _), _| browser.include?(task) }
       sensitivity = analyze_cells(subset, **settings, expected: tasks - browser)
       puts "## Primary analysis", "", render_markdown(primary), ""
+      render_diagnostics(data, primary[:total_per_mode])
       puts "## Sensitivity analysis excluding the four Selenium tickets", "", render_markdown(sensitivity)
     end
   end

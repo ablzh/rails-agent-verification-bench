@@ -1,0 +1,22 @@
+# frozen_string_literal: true
+
+require "bundler/setup"
+load File.expand_path("../bin/analyze", __dir__)
+data = {}
+60.times do |n|
+  (1..6).each do |mode|
+    solved = n < { 4 => 36, 5 => 39 }.fetch(mode, 30)
+    data[["t#{n/3}", mode, n%3 + 1]] = { solved:, reward: solved ? 1.0 : 0.0, agent_seconds: mode, policy_clean: true }
+  end
+end
+res = analyze_cells(data, draws: 500)
+raise unless res[:contrasts].size == 5 && res[:contrasts].values.all? { |item| item[:holm_p] }
+extra = res.fetch(:hooks_minus_batch)
+raise unless (extra.fetch(:delta) - 0.05).abs < 1e-10 && extra[:missing_bounds] == [0.05, 0.05] &&
+  !extra.key?(:holm_p) && extra[:task_ci]
+raise unless render_markdown(res).include?("+5.0 pp")
+data.delete(["t19", 4, 2])
+data.delete(["t19", 5, 1])
+extra = analyze_cells(data, draws: 100).fetch(:hooks_minus_batch)
+raise unless extra[:missing_bounds] == [2.fdiv(60), 4.fdiv(60)]
+puts "Five primary contrasts and separate paired Hooks minus Batch +5 pp including missing bounds passed"
