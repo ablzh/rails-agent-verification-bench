@@ -14,12 +14,29 @@ end
 
 versions = Repro.check!
 runtime = versions.fetch("runtime")
+record = "docs/protocol-v1.0.json"
+manifest = JSON.parse(File.read(File.join(Repro::ROOT, record)))
+raise "Stale registration" unless manifest.fetch("tag") == Repro::TAG &&
+  manifest.fetch("runtime") == runtime && manifest.fetch("checkers") == versions.fetch("checkers") &&
+  manifest.fetch("normalized_bench_sha256") == Repro::BENCH_SHA256 &&
+  manifest.fetch("agy_cli") == runtime.fetch("agy_cli")
+raise "Wrong trial design" unless manifest.fetch("scheduled_cells") == 360 &&
+  manifest.fetch("completed_cells_at_freeze").zero? && manifest.fetch("shared_budget_minutes") == 90 &&
+  manifest.fetch("phase_reservations") == false && !manifest.key?("mode6_handoff_minutes")
+list = "docs/#{Repro::TAG}.sha256"
+sources = File.readlines(File.join(Repro::ROOT, list), chomp: true).to_h do |line|
+  hash, path = line.split("  ", 2)
+  [path, hash]
+end
+raise "Inconsistent source manifest" unless manifest.fetch("source_sha256") == sources.except(record)
+changed = Repro.git(Repro::ROOT, "diff", "--name-only", manifest.fetch("source_revision"), Repro::COMMIT).lines(chomp: true)
+raise "Registration changed the candidate" unless changed.sort == [list, record].sort
 archived = JSON.parse(Repro.git(Repro::ROOT, "show", "protocol-v1.0-addendum-02:docs/protocol-v1.0-addendum-02.json"))
 raise "Original registration moved" unless Repro.git(Repro::ROOT, "rev-parse", "protocol-v1.0^{}").strip == archived.fetch("original_commit")
 raise "Archive digest not pinned" unless runtime.fetch("agy_linux_arm64_archive_sha256") == Repro::AGY_ARCHIVE &&
   runtime.fetch("agy_linux_arm64_archive_sha512").match?(/\A[a-f0-9]{128}\z/)
 raise "Protocol model changed" unless runtime.fetch("model") == "gemini-helium-high" &&
-  JSON.parse(File.read(File.join(Repro::ROOT, "docs/protocol-v1.0.json"))).fetch("model") == runtime.fetch("model")
+  manifest.fetch("model") == runtime.fetch("model")
 raise "Wrong agy release" unless Repro::AGY_URL.include?("/#{runtime.fetch('agy_cli')}-")
 raise "Missing archive digest" unless Repro::AGY_ARCHIVE.match?(/\A[a-f0-9]{64}\z/)
 
