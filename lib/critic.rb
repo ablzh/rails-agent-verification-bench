@@ -39,6 +39,18 @@ module VerificationModes
     def self.messages(prompt)
       prompt = prompt.dup.force_encoding(Encoding::UTF_8)
       raise "Invalid UTF-8 review input" unless prompt.valid_encoding?
+      # The CLI log dropped U+F8FF. Use a reversible, collision-free notation
+      # for all three Unicode Private Use ranges, only on the review wire.
+      if prompt.match?(/\p{Co}/)
+        prefix = "[[U+"
+        suffix = 0
+        while prompt.include?(prefix)
+          suffix += 1
+          prefix = "[[#{suffix}:U+"
+        end
+        prompt = "Read #{prefix}HEX]] below as one literal Unicode private-use character (4 to 6 hex digits).\n" +
+          prompt.gsub(/\p{Co}/) { |char| format("%s%04X]]", prefix, char.ord) }
+      end
       return [prompt] if prompt.bytesize <= MAX_BYTES
 
       parts = []
@@ -46,6 +58,14 @@ module VerificationModes
       while offset < prompt.bytesize
         part = prompt.byteslice(offset, MAX_BYTES)
         part = part.byteslice(0, part.bytesize - 1) until part.valid_encoding?
+        # Keep each escape readable within a single part, even when the
+        # boundary falls inside the prefix itself.
+        if prefix && (at = prompt.byterindex(prefix, offset + part.bytesize))
+          cut = at - offset
+          if cut.positive? && cut < part.bytesize && !part.byteslice(cut..).include?("]]")
+            part = part.byteslice(0, cut)
+          end
+        end
         parts << part
         offset += part.bytesize
       end
@@ -62,7 +82,12 @@ module VerificationModes
     def self.delivered?(entries, prompt)
       expected = messages(prompt)
       inputs = entries.select { |e| e["type"] == "USER_INPUT" }.map { |e| e.fetch("content") }
-      inputs.size == expected.size && inputs.zip(expected).all? { |actual, sent| actual.include?(sent.strip) }
+      inputs.size == expected.size && inputs.zip(expected).all? do |actual, sent|
+        # agy adds context after the request. Match the entire body, including
+        # whitespace, without searching the context for a surviving fragment.
+        request = "<USER_REQUEST>\n#{sent}\n</USER_REQUEST>"
+        actual == sent || actual == request || actual.start_with?(request + "\n")
+      end
     end
 
     def review(task, env, prompt, seconds)
