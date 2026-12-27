@@ -148,7 +148,8 @@ module HookChecks
       warnings = rows.filter_map { |r| r["checker"] if r["findings"].any? }
       return if warnings.empty?
       item = fields.slice("diag_id", "root", "author", "version", "call").merge(
-        "input_versions" => versions.slice(*warnings), "scope" => scope, "report" => report.slice("snapshot_id", "checkers"))
+        "input_versions" => versions.slice(*warnings), "scope" => scope,
+        "report" => report.slice("snapshot_id", "checkers", "input_versions"))
       reason = conflict ? "concurrent_edits" : "unknown_author" if !owner || owner.empty?
       dispatch(item, current, skip: reason)
     end

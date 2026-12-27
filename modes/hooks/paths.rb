@@ -159,7 +159,14 @@ module HookPaths
       locked { write("#{QUEUE}/pending-#{item.fetch("diag_id")}", queued) }
       return []
     end
-    pages = Feedback.pages(item.fetch("report"), only: valid)
+    # Keep the full original summary when it is still current. Never
+    # reintroduce an invalidated warning by renumbering or filtering a row.
+    report = item.fetch("report")
+    summaries = report.fetch("checkers").filter_map do |row|
+      name = row.fetch("checker")
+      name if row["findings"].empty? && row["inputs_unchanged"] && report["input_versions"][name] == current[name]
+    end
+    pages = Feedback.pages(report, only: valid + summaries)
     emit("diagnostic_sent", detail, tools: valid, observed: current.slice(*valid), route: parent ? "completed_child" : "author")
     pages
   end
@@ -178,7 +185,7 @@ module HookPaths
         File.delete(path)
         versions = Dir.chdir(root(payload)) do
           current ||= [files(Dir.pwd), DatabaseState.read]
-          input_versions(*current, item.fetch("input_versions").keys, item["scope"])
+          input_versions(*current, item.fetch("report").fetch("input_versions").keys, item["scope"])
         end
         dispatch(item, versions, receiver:, invocation: payload["invocationNum"], parent:)
       end

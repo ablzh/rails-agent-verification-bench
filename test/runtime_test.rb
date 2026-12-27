@@ -64,7 +64,8 @@ modes.each do |n|
         events = env.exec!("cat /run/verify-hooks/events.jsonl").output.lines.map { |line| JSON.parse(line) }
         generated = events.find { |r| r["event"] == "diagnostic_generated" }
         raise events.map { |e| e.slice("event","error","deferred","reason","unchanged_during_check","paths") }.inspect unless generated &&
-          injection.to_s.include?(generated["diag_id"]) && generated["checkers"].size == 4 &&
+          injection.fetch("injectSteps").map { |item| item.dig("systemMessage", "systemMessage") } == Feedback.pages(generated) &&
+          generated["checkers"].size == 4 &&
           generated["checkers"].all? { |c| !c["error"] }
         succeed(env, "rm app/models/probe.rb")
         puts "Shell edit, protected paths, author, snapshot and injection OK"
