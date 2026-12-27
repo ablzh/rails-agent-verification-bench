@@ -181,7 +181,7 @@ module Results
       critic_verdict: critic["verdict"], critic_status: critic["status"], critic_initial_reward: audit["critic_initial_reward"],
       audit_status: audit["status"], audit_new_findings: audit["total_new_findings"],
       test_weakened_flags: audit["test_weakened_flags"]&.size, silencing_flags: audit["silencing_flags"]&.size,
-      execution_series: execution, **ProcessMetrics.columns(audit, hooks, verify, timing, delivery, meta)
+      execution_series: execution, **ProcessMetrics.columns(audit, hooks, verify, timing, delivery, meta, dir:, number: cell["mode_num"])
     }
   end
 

@@ -352,6 +352,17 @@ def render_diagnostics(data, n)
     end
   end
   puts "", "### Missing diagnostic observations", "", notes.map { |note| "- #{note}" } if notes.any?
+  if data.any? { |row| row.headers.include?("revision_patch_change") }
+    puts "", "### Solution changes after automatic feedback", ""
+    puts "Each submission counts once. Equal patches can include intermediate work. A difference does not attribute a fix to any warning.", ""
+    puts "| Mode | Changed | No final difference | Unknown | Not applicable |", "|---|---:|---:|---:|---:|"
+    (3..5).each do |mode|
+      rows = data.select { |r| r["mode_number"].to_i == mode }
+      counts = rows.map { |r| r["revision_patch_change"] }.tally
+      changed, same, na = %w[changed no_final_difference not_applicable].map { |s| counts.fetch(s, 0) }
+      puts "| #{MODES[mode]} | #{changed} | #{same} | #{n - changed - same - na} | #{na} |"
+    end
+  end
   puts "", "### Resources", ""
   puts "Medians show the number of recorded cells in parentheses. Hook waiting uses the union of synchronous intervals. Full checks and voluntary commands may overlap with agent work. Thinking totals require complete coverage.", ""
   columns = %w[agent_seconds hook_wait_s first_check_s final_check_s verifier_time_s input_tokens cached_tokens output_tokens thinking_tokens]

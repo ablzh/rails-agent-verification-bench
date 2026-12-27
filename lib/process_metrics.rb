@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "time"
+require "digest"
 require_relative "delivery"
 
 # The session log can demonstrate a call or an observation. It cannot
@@ -82,7 +83,7 @@ module ProcessMetrics
     end
   end
 
-  def delivery_time(receipts, phases, hooks)
+  def delivery_time(receipts, phases)
     first = timestamp(phases["first_at"])
     receipts.each do |row|
       row.fetch("receipts").each do |receipt|
@@ -95,13 +96,6 @@ module ProcessMetrics
         elsif first && at && first.floor != at.floor
           receipt["before_first"] = at < first
         end
-        next unless at
-        edit = hooks.find do |hook|
-          next unless hook["event"] == "hook_planned" && hook["paths"]&.any?
-          time = timestamp(hook["started_at"])
-          time && time.floor > at.floor
-        end
-        receipt["later_edit"] = edit.slice("author", "paths", "started_at") if edit
       end
     end
     receipts
@@ -125,11 +119,44 @@ module ProcessMetrics
     end
   end
 
-  def columns(audit, hooks, verify, phases, delivery, meta)
+  # A later turn is an opportunity. A byte difference measures the whole
+  # solution once, even when a report contained many warnings.
+  def patch_change(number, phases, verify, delivery, dir)
+    return "not_applicable" unless (3..5).cover?(number)
+    return "not_applicable" if %w[clean incomplete no_time no_submission check_timeout].include?(phases["reason"])
+    return "unknown" unless phases["reason"] == "findings" && phases["revision"] && phases["delivered"] == true
+    solver = phases.dig("initial", "id")
+    first = verify.find { |e| e["snapshot_id"] == phases["first"] && e["phase"] == "first" }
+    offset = phases["revision_start"]
+    return "unknown" unless dir && solver && offset.is_a?(Integer) && first && first["unchanged_during_check"] &&
+      first["patch_sha256"] == phases["first_sha256"]
+    items = delivery.select { |r| r["phase"] == "first" }
+    expected = Feedback.rows(first).map { |row| row.except("text") }
+    return "unknown" if expected.empty? || items.map { |r| r.slice("id", "checker", "number", "finding") } != expected
+    receipts = items.map do |r|
+      receipt = r["receipts"].first
+      return "unknown" unless r["receipts"].one? && receipt["channel"] == "USER_INPUT" &&
+        receipt["session"] == solver && receipt["index"].is_a?(Integer) && receipt["index"] >= offset
+      receipt.values_at("index", "later_model_turn")
+    end.uniq
+    return "unknown" unless receipts.one? && [true, false].include?(receipts.first.last)
+    return "not_applicable" unless receipts.first.last
+    hashes = %w[first final].map do |stage|
+      path = File.join(dir, "#{stage}.patch")
+      return "unknown" unless File.file?(path) && !File.symlink?(path)
+      sha = Digest::SHA256.file(path).hexdigest
+      return "unknown" unless sha == phases["#{stage}_sha256"]
+      sha
+    end
+    hashes.first == hashes.last ? "no_final_difference" : "changed"
+  end
+
+  def columns(audit, hooks, verify, phases, delivery, meta, dir: nil, number: meta["mode_number"])
     valid = delivery.select { |item| item["receipts"].any? }
     reports = hooks.select { |e| e["checkers"] }
     times = Array(phases["intervals"]).to_h { |r| [r["phase"], r["duration_s"]] }
     results = {
+      revision_patch_change: patch_change(number, phases, verify, delivery, dir),
       submission_reason: phases["reason"], revision_status: phases["revision"], elapsed_budget_s: phases["elapsed_s"],
       solve_s: times["agent"], first_check_s: times["first_check"], final_check_s: times["final_check"],
       review_setup_s: times["review_setup"], review_s: times["critic"], revision_s: times["revision"],
@@ -145,7 +172,6 @@ module ProcessMetrics
       skill_guides_installed: meta["installed_skills"]&.size, visible_first_exit: audit.dig("first_visible", "visible_exit"),
       native_checks_before_submission: Array(meta["native_checks"]).size
     }
-    number = meta["mode_number"]
     (TOOLS + ["all"]).each do |name|
       %w[first final].each do |stage|
         %w[state count reason].each do |metric|
@@ -167,7 +193,7 @@ module ProcessMetrics
       results["#{name}_sent"] = items.count { |row| Array(row["intended"]).any? }
       results["#{name}_received"] = items.count { |row| row["receipts"].any? }
       results["#{name}_early_received"] = items.count { |row| row["receipts"].any? { |m| m["before_first"] } }
-      results["#{name}_later_edit_observed"] = items.count { |row| row["receipts"].any? { |m| m["later_edit"] } }
+      results["#{name}_with_later_turn"] = items.count { |row| row["receipts"].any? { |m| m["later_model_turn"] } }
     end
     %w[first final].each do |stage|
       event = phases[stage] && verify.find { |r| r["snapshot_id"] == phases[stage] }

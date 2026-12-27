@@ -19,7 +19,7 @@ module VerificationModes
       reports = verify + hooks.select { |h| h["checkers"] }
       revision_start = JSON.parse(artifacts.fetch("phases.json", "{}"))["revision_start"]
       occurrences = Delivery.trace(raw, reports, revision_start:, hooks:)
-      ProcessMetrics.delivery_time(occurrences, @phases, hooks)
+      ProcessMetrics.delivery_time(occurrences, @phases)
       artifacts["delivery.json"] = JSON.pretty_generate(occurrences)
       unconfirmed = occurrences.select { |f| f["receipts"].empty? && f["phase"] != "final" }
       messages = Delivery.messages(raw, revision_start)

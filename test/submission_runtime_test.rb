@@ -71,7 +71,8 @@ task = config.tasks.find { |t| t.name == "ft-card-reactions" }
         phases["first_sha256"] != phases["final_sha256"] && File.zero?("#{dir}/final.patch")
       rows = Results.read("#{dir}/delivery.json").select { |r| r["phase"] == "first" }
       raise "Incomplete automatic feedback" unless rows.size >= 2 && rows.all? { |r| r["receipts"].one? }
-      columns = ProcessMetrics.columns({}, [], reports, phases, [], { "mode_number" => mode })
+      columns = ProcessMetrics.columns({}, [], reports, phases, rows, { "mode_number" => mode }, dir: dir)
+      raise "Unmeasured revision" unless columns[:revision_patch_change] == "changed"
       raise "Submission changed the CSV schema" unless columns.keys == ProcessMetrics.columns({}, [], [], {}, [], {}).keys
       initial = columns.fetch("first_sorbet_untyped_usages")
       raise "Unexpected type usage" unless initial == (mode == 3 ? 0 : nil)
