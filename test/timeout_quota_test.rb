@@ -3,13 +3,14 @@
 require_relative "support/agy_fixture"
 require "pathname"
 
-def simulate(remaining:, stall: :initial, diagnostics: [], mode: 1, reset_in: 1800, no_init: false)
+def simulate(remaining:, stall: :initial, diagnostics: [], mode: 1, reset_in: 1800, no_init: false, failure: false)
   profile = Struct.new(:timeout, :step_limit, :exec_timeout, :max_output_tokens, :cost_limit).new(5400)
   env = Thread.current[:env] = InMemoryRunner.new(600)
   Thread.current[:remaining], Thread.current[:stall] = remaining, stall
   Thread.current[:diagnostics], Thread.current[:probes] = diagnostics, 0
   Thread.current[:no_init] = no_init
-  Thread.current[:reply] = OBJECTION
+  Thread.current[:failure_lines] = failure ? diagnostics : nil
+  Thread.current[:reply] = failure ? :quota_initial : OBJECTION
   Thread.current[:verification_preflight] = %w[5h weekly].map do |label|
     { label:, remaining_pct: 90, reset_at: (Time.now.utc + reset_in).iso8601 }
   end
@@ -25,46 +26,41 @@ def simulate(remaining:, stall: :initial, diagnostics: [], mode: 1, reset_in: 18
     agent.install(task, env)
   end
   response = agent.run(task, env) { |log| log.read }
-  raise "Unexpected quota probes" unless Thread.current[:probes] == (stall ? 1 : 0)
+  raise "Unexpected quota probes" unless Thread.current[:probes] == (stall || failure ? 1 : 0)
   response
 ensure
   Thread.current[:verification_preflight] = nil
+  Thread.current[:failure_lines] = nil
 end
 
-def result(response)
-  { "outcome" => JSON.parse(JSON.generate(response.outcome.as_json)) }
+def decision(response)
+  JSON.parse(response.artifacts.fetch("timeout_quota.json")).fetch(-1).fetch("decision")
 end
 
 silent = simulate(remaining: [40, 0])
 raise "Silent stall went to the grader" unless silent.error? && !silent.outcome.scored?
-raise "A zero balance alone cannot justify a retry" if Series.quota_error?(result(silent))
+raise "A zero balance alone cannot justify a retry" unless decision(silent) == "ambiguous"
 raise "Lost usage" unless silent.usage.steps == 1
 puts "Silent timeout with an empty weekly window stopped before grading"
 
 rejection = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h40m20s."
-diagnostic = JSON.generate(short_error: rejection, status: "RESOURCE_EXHAUSTED", error_code: 429, code_kind: "http")
+diagnostic = "AGY_ERROR: " + JSON.generate(short_error: "Unknown diagnostic QZ-17", status: "RESOURCE_EXHAUSTED", error_code: 429, code_kind: "http")
 final = JSON.generate(event: "result", result: { status: "ERROR", error: rejection })
-["Model quota exceeded", "Individual quota reached.", diagnostic, final,
- JSON.generate(event: "error", error: { message: "Quota exhausted" }),
- JSON.generate(event: "error", code: "QUOTA_EXCEEDED")].each do |signal|
+[diagnostic, JSON.generate(event: "error", error: VerificationModes::TimeoutQuota::HTTP),
+ JSON.generate(VerificationModes::TimeoutQuota::HTTP)].each do |signal|
   [[0, 40], [40, 0], [0, 0]].each do |windows|
     failure = simulate(remaining: windows, diagnostics: [signal])
-    raise "Missed confirmed quota rejection" unless failure.error? && Series.action(result(failure), 1, 3) == :quota
+    raise "Missed confirmed quota rejection" unless failure.error? && decision(failure) == "quota"
     raise "Lost timeout session" unless JSON.parse(failure.raw_result)["exit_code"] == 124
     raise "Lost usage" unless failure.usage.input_tokens == 30 && failure.usage.cached_tokens == 20
   end
 end
-puts "Explicit CLI rejections corroborated by either exhausted window trigger clean retries"
+puts "Current structured HTTP exhaustion plus either empty window authorizes a retry"
 
 def check_hold(**options)
   response = simulate(**options)
   raise "Ambiguity was scored: #{options}" unless response.error? && !response.outcome.scored?
-  begin
-    Series.action(result(response), 1, 3)
-    raise "Ambiguity triggered a retry"
-  rescue RunControl::Failure => e
-    raise unless e.message.include?("timeout_quota.json")
-  end
+  raise "Ambiguity triggered a retry" unless decision(response) == "ambiguous"
   response
 end
 
@@ -74,20 +70,62 @@ end
 end
 check_hold(remaining: [0, 5], diagnostics: ["HTTP 429"])
 check_hold(remaining: [5, 15], diagnostics: [diagnostic, final])
-check_hold(remaining: [0, 5], diagnostics: [diagnostic.sub(rejection, "Too many requests")])
+check_hold(remaining: [0, 5], diagnostics: [diagnostic.sub("RESOURCE_EXHAUSTED", "UNAVAILABLE")])
 check_hold(remaining: [0, 5], diagnostics: [JSON.generate(event: "message", short_error: rejection, error_code: 429, status: "RESOURCE_EXHAUSTED")])
 check_hold(remaining: [0, 5], diagnostics: [JSON.generate(event: "result", result: { status: "SUCCESS", response: rejection })])
 check_hold(remaining: [5, 15], reset_in: -1)
 check_hold(remaining: ["unknown", 25], diagnostics: ["Model quota exceeded"])
+check_hold(remaining: [0, 25], diagnostics: [diagnostic], reset_in: -1)
+check_hold(remaining: [0, 25], diagnostics: [diagnostic, diagnostic.sub("429", "503")])
+check_hold(remaining: [0, 25], diagnostics: [diagnostic, JSON.generate(event: "result", result: {status: "SUCCESS"})])
+check_hold(remaining: [0, 25], diagnostics: [diagnostic.sub('"http"', '"grpc"')])
+check_hold(remaining: [0, 25], diagnostics: [JSON.generate(error_code: 429), JSON.generate(status: "RESOURCE_EXHAUSTED")])
+check_hold(remaining: [0, 25], diagnostics: [JSON.generate(event: "tool_result", **VerificationModes::TimeoutQuota::HTTP)])
+check_hold(remaining: [0, 25], diagnostics: ["Individual quota reached.", final])
 puts "Unknown readings, crossed reset, conflicting signals and generic throttling stop without a retry"
 
+[[], ["HTTP 429"], [rejection], [diagnostic.sub("429", "403")], [diagnostic.sub("RESOURCE_EXHAUSTED", "UNKNOWN")],
+ [JSON.generate(event: "assistant", **VerificationModes::TimeoutQuota::HTTP)]].each do |lines|
+  check_hold(stall: nil, failure: true, remaining: [0, 25], diagnostics: lines)
+end
+(1..6).each do |mode|
+  failed = simulate(mode:, stall: nil, failure: true, remaining: [1, 0], diagnostics: [diagnostic])
+  raise "Lost CLI failure" unless failed.error? && decision(failed) == "quota"
+  check_hold(mode:, stall: nil, failure: true, remaining: [4, 25], diagnostics: [diagnostic])
+  check_hold(mode:, stall: nil, failure: true, remaining: [0, "unknown"], diagnostics: [diagnostic])
+end
+puts "Every failed invocation probes both windows, including unknown text, without grading uncertain failures"
+
+quota = VerificationModes::TimeoutQuota
+now = Time.now.utc
+both = %w[5h weekly].map { |label| { label:, remaining_pct: 18, reset_at: (now + 120).iso8601 } }
+empty = both.first.merge(remaining_pct: 0)
+[[empty], [empty, empty], [empty, both.last.merge(reset_at: now.iso8601)],
+ [empty, both.last.merge(remaining_pct: nil)], [empty, both.last.merge(reset_at: nil)]].each do |invalid|
+  raise "Invalid quota evidence" unless quota.decision(:exhausted, both, invalid, now, timeout: false) == :ambiguous
+end
+Dir.mktmpdir do |dir|
+  saved = simulate(stall: nil, failure: true, remaining: [0, 16], diagnostics: [diagnostic])
+  %w[timeout_quota.json preflight.json].each { |f| File.write("#{dir}/#{f}", saved.artifacts.fetch(f)) }
+  File.write("#{dir}/agent.log", diagnostic)
+  raise unless quota.archived_decision(dir) == :quota
+  File.write("#{dir}/agent.log", "Individual quota reached.")
+  begin
+    quota.archived_decision(dir)
+    raise "Replayed text as a native diagnostic"
+  rescue RuntimeError => error
+    raise if error.message == "Replayed text as a native diagnostic"
+  end
+end
+puts "Stale, missing, duplicate and contradictory archived evidence rejected"
+
 %i[initial critic revision].each_with_index do |stall, i|
-  timed_out = simulate(mode: 6, stall:, remaining: [0, 20], diagnostics: ["Model quota exceeded"])
-  raise "No quota retry for #{stall}" unless timed_out.error? && Series.action(result(timed_out), 1, 3) == :quota
+  timed_out = simulate(mode: 6, stall:, remaining: [0, 20], diagnostics: [diagnostic])
+  raise "No quota retry for #{stall}" unless timed_out.error? && decision(timed_out) == "quota"
   raise "Continued after #{stall}" unless Thread.current[:env].calls.map(&:first) == %i[initial critic revision].take(i + 1)
   raise "Lost recorded tokens for #{stall}" unless timed_out.usage.cached_tokens == (i + 1) * 20
   raise "Missing session" if i >= 1 && !timed_out.artifacts.key?("critic_session.json")
-  raise "Lost diagnostic" if stall == :critic && !timed_out.artifacts.fetch("critic.log").include?("Model quota exceeded")
+  raise "Lost diagnostic" if stall == :critic && !timed_out.artifacts.fetch("critic.log").include?(diagnostic)
   raise "Missing revision log" if i == 2 && !timed_out.artifacts.key?("revision.log")
   note = JSON.parse(timed_out.artifacts.fetch("timeout_quota.json")).fetch(0)
   raise note.inspect unless note.values_at("phase", "decision") == [%w[solver critic revision][i], "quota"]
@@ -101,7 +139,7 @@ end
 (1..6).each do |mode|
   ordinary = simulate(remaining: [1, 1], mode:, diagnostics: quoted)
   raise "Model text changed timeout policy" if ordinary.error? || !ordinary.outcome.scored?
-  raise unless Series.action(result(ordinary), 1, 3) == :done
+  raise unless decision(ordinary) == "ordinary"
   raise unless JSON.parse(ordinary.artifacts.fetch("timeout_quota.json")).first["decision"] == "ordinary"
   check_hold(remaining: [0, 32], mode:, diagnostics: quoted)
   complete = simulate(remaining: [0, 0], mode:, stall: nil)

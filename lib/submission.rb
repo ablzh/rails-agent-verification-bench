@@ -9,7 +9,13 @@ module VerificationModes
   # Do not give a restored conversation a second budget. Session preparation
   # and setup of the reviewer consume time before the actual CLI exec.
   class TimedEnvironment < SimpleDelegator
-    attr_reader :timeout_output
+    # Consume exactly one CLI invocation. The same environment may later
+    # host the revision, whose cumulative transcript contains both calls.
+    def take_invocation
+      @invocation
+    ensure
+      @invocation = nil
+    end
 
     def initialize(env, deadline, clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
       super(env)
@@ -26,10 +32,7 @@ module VerificationModes
 
     def exec(command, timeout: nil, **kwargs)
       return __getobj__.exec(command, timeout:, **kwargs) unless timeout && command.include?("agy --mode")
-      @timeout_output = nil
-      result = bounded(command, **kwargs)
-      @timeout_output = result.output if result.exit_code == 124
-      result
+      @invocation = bounded(command, **kwargs)
     end
   end
 
@@ -55,7 +58,7 @@ module VerificationModes
       @artifacts["preflight.json"] = JSON.generate(preflight) if preflight
       @invoke = ->(prior, &collector) { super(task, env, history: prior, &collector) }
       response = timed(:agent) { @invoke.call(history, &log) }
-      response = TimeoutQuota.check(response, task, env.timeout_output, @artifacts, :solver)
+      response = TimeoutQuota.check(response, task, env.take_invocation, @artifacts, :solver)
       @phases["solver"] = response.outcome.status.to_s
       @phases["first_at"] = Time.now.utc.iso8601(6) if !response.error? && !response.outcome.agent_timeout?
       @phases["initial_usage"] = response.usage.to_h
@@ -96,7 +99,7 @@ module VerificationModes
       response = timed(:revision) do
         @invoke.call(initial.raw_result) { |stream| @artifacts["revision.log"] = stream.read }
       end
-      response = TimeoutQuota.check(response, task, env.timeout_output, @artifacts, :revision)
+      response = TimeoutQuota.check(response, task, env.take_invocation, @artifacts, :revision)
       after = JSON.parse(response.raw_result)
       @phases["revision"] = response.outcome.status.to_s
       @phases["delivered"] = Delivery.received?(after.fetch("transcript"), @phases["revision_start"], text)

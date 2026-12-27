@@ -91,12 +91,25 @@ raise "Phantom revision" if invocation.assoc(:revision) || late_status["status"]
 _, _, late = simulate_review(profile, task, 5370, :timeout)
 raise unless late.last == [:critic, 30]
 %i[quota_initial quota_critic quota_revision].each do |reply|
-  result, report, calls = simulate_review(profile, task, 600, reply)
-  raise "Lost quota diagnostic" unless result.error? && result.error.include?("Individual quota reached.")
-  saved = { "outcome" => JSON.parse(JSON.generate(result.outcome.as_json)) }
-  raise "Wrong retry classification" unless Series.action(saved, 1, 3) == :quota
-  raise "Continued after rejection" unless calls.last.first == reply.to_s.delete_prefix("quota_").to_sym
+  [[0, 38], [20, 0], [0, 0], [12, 30], ["unknown", 0]].each do |windows|
+    Thread.current[:remaining], Thread.current[:probes] = windows, 0
+    result, _, calls = simulate_review(profile, task, 600, reply)
+    raise "Lost diagnostic" unless result.error? && !result.outcome.scored? && result.error.include?("QZ-17")
+    raise "Continued after rejection" unless calls.last.first == reply.to_s.delete_prefix("quota_").to_sym
+    raise "Expected a single fresh measurement" unless Thread.current[:probes] == 1
+    notes = JSON.parse(result.artifacts.fetch("timeout_quota.json"))
+    expected = windows.all?(Integer) && windows.include?(0) ? "quota" : "ambiguous"
+    phase = { quota_initial: "solver", quota_critic: "critic", quota_revision: "revision" }.fetch(reply)
+    raise "Invalid quota decision" unless notes.one? && notes.first.values_at("phase", "decision") == [phase, expected]
+    next if phase == "solver"
+    Dir.mktmpdir do |dir|
+      log = VerificationModes::TimeoutQuota::LOGS.fetch(phase)
+      [log, "preflight.json", "timeout_quota.json"].each { |f| File.binwrite("#{dir}/#{f}", result.artifacts.fetch(f)) }
+      raise "Wrong archived phase" unless VerificationModes::TimeoutQuota.archived_decision(dir).to_s == expected
+    end
+  end
 end
+Thread.current[:remaining] = nil
 puts "Full shared deadline, preparation, partial review, quota, isolated verdict and single return passed"
 
 ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"] = "#{__FILE__}.absent"

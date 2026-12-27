@@ -113,15 +113,15 @@ module Series
     end
   end
 
-  def action(result, attempts, maximum)
+  def action(result, attempts, maximum, quota: nil)
     return :start if attempts.zero? && result.empty?
     raise "Interrupted attempt without result" if result.empty?
     return :done if result.dig("outcome", "scored")
     name = result.fetch("outcome").fetch("name")
     return :reverify if name == "verifier_error" && attempts <= maximum
-    return :quota if quota_error?(result) && attempts <= maximum
-    if result.dig("outcome", "detail").to_s.include?(VerificationModes::TimeoutQuota::AMBIGUOUS)
-      raise RunControl::Failure, "Ambiguous quota at agent timeout. No grade or retry. Inspect timeout_quota.json and session logs."
+    return :quota if name == "agent_error" && quota == :quota && attempts <= maximum
+    if name == "agent_error" && quota == :ambiguous
+      raise RunControl::Failure, "Unconfirmed CLI interruption. No grade or retry. Inspect timeout_quota.json and session logs."
     end
     label = Lemans::Result::Outcome::ALL.map(&:to_s).include?(name) ? name : "outcome"
     raise RunControl::Failure, "Unresolved #{label} after #{attempts} attempts. Evidence retained."
@@ -143,9 +143,9 @@ module Series
 
     def next_attempt(cell)
       id = cell["cell_id"]
-      dir, result = @last.fetch(id)
+      dir, result, quota = @last.fetch(id)
       count = @attempts.fetch(id).size
-      [action(cell, result, count), count + 1, dir, result]
+      [Series.action(result, count, @limit, quota:), count + 1, dir, result]
     end
 
     def pending(only_rep = nil)
@@ -157,10 +157,6 @@ module Series
       cells
     end
 
-    def action(cell, result, count)
-      Series.action(result, count, @limit)
-    end
-
     def read(cell)
       @dirty = true
       id = cell.fetch("cell_id")
@@ -169,25 +165,35 @@ module Series
       records = Results.records(@root, cell, @plan)
       prior_count = @attempts.fetch(id, []).size
       raise unless paths.size == records.size && (!@last.key?(id) || paths.size == prior_count + 1)
+      quota = nil
       @attempts[id] = records.each_with_index.map do |(dir, result), i|
         path = paths[i]
         attempt = Results.read("#{path}/attempt.json")
         previous = i.zero? ? {} : records[i - 1].last
-        op = action(cell, previous, i)
+        op = Series.action(previous, i, @limit, quota:)
         raise unless op != :done && path == File.join(base, format("attempt-%03d", i + 1)) &&
           dir == File.join(path, @plan["model"], result.fetch("trial")) &&
           attempt["action"] == op.to_s && attempt["parent_trial"] == previous["trial"] &&
           Results.read("#{path}/saved.json") == Series.receipt(dir, result.fetch("trial"))
+        quota = nil
+        if result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "scored") == false
+          quota = if QuotaContinuation.historical_interruption?(@plan, cell, path)
+            :quota
+          else
+            VerificationModes::TimeoutQuota.archived_decision(dir)
+          end
+        end
         if i >= prior_count
           @stats[:retries] += 1 if i.positive?
           unless result.dig("outcome", "scored")
-            key = Series.quota_error?(result) ? :interruptions : :errors
+            key = quota == :quota ? :interruptions : :errors
             @stats[key] += 1
           end
         end
         Results.attempt_row(cell, path, attempt, result)
       end
-      dir, result = @last[id] = records.last || [nil, {}]
+      dir, result = records.last || [nil, {}]
+      @last[id] = [dir, result, quota]
       @rows[id] = Results.row(@root, cell, @plan, [dir, result])
       if result.dig("outcome", "scored")
         @stats[:modes][cell.fetch("mode_num") - 1] += 1
@@ -216,10 +222,6 @@ module Series
     checks = "#{dir}/timeout_quota.json"
     receipt["timeout_quota_sha256"] = Digest::SHA256.file(checks).hexdigest if File.file?(checks)
     receipt
-  end
-
-  def quota_error?(result)
-    result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "detail").to_s.match?(Provider::QUOTA_REJECTION)
   end
 
   RETRY_DELAY = 60

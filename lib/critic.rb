@@ -107,7 +107,7 @@ module VerificationModes
         check = timed(:critic) do
           reviewer.review(task, timed_env, prompt) { |stream| artifacts["critic.log"] = stream.read }
         end
-        check = TimeoutQuota.check(check, task, timed_env.timeout_output, artifacts, :critic)
+        check = TimeoutQuota.check(check, task, timed_env.take_invocation, artifacts, :critic)
         review_usage = check.usage
         response = initial.with(usage: initial.usage + review_usage)
         raw = JSON.parse(check.raw_result)

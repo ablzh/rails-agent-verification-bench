@@ -17,13 +17,13 @@ refused(/Invalid/) { Provider.parse_quota("Gemini\tWeekly Limit Remaining\t107%\
 def outcome(name, detail = nil, scored: false)
   { "outcome" => { "name" => name, "detail" => detail, "scored" => scored } }
 end
-raise unless Series.action(outcome("agent_error", "model quota exceeded"), 1, 3) == :quota
+refused(/Unresolved/) { Series.action(outcome("agent_error", "model quota exceeded"), 1, 3) }
 reached = "antigravity: no successful result (exit 3): Individual quota reached. " \
   "Please upgrade your subscription to increase your limits. Resets in 2h40m20s. (response may be truncated)"
 [reached, "Critic unavailable: #{reached}", "Individual quota reached.", "Quota limit reached!",
  "Model quota has been reached", "You've reached your quota limit.", "QUOTA_EXCEEDED",
  "You have exhausted your quota for this model."].each do |detail|
-  raise "Missed explicit rejection" unless Series.action(outcome("agent_error", detail), 1, 3) == :quota
+  refused(/Unresolved/) { Series.action(outcome("agent_error", detail), 1, 3) }
   refused(/after 4 attempts/) { Series.action(outcome("agent_error", detail), 4, 3) }
 end
 ["quota reached 80%", "quota not reached", "not reached your quota", "quota reached threshold",

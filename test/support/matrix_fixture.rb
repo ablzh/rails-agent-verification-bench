@@ -108,7 +108,15 @@ class Lemans::Trial
       end
       save("agent.patch", "private patch #{result.id}")
       save("agent.result.json", { outcome: kind.start_with?("agent_timeout") ? "agent_timeout" : "completed", streams: [[{ event: "init" }]] })
-      save("agent.log", "private")
+      quota = %w[agent_timeout_quota quota].include?(kind)
+      diagnostic = if quota
+        "AGY_ERROR: " + JSON.generate(error_code: 429, code_kind: "http", status: "RESOURCE_EXHAUSTED", short_error: "QZ-17")
+      elsif kind == "uncertain"
+        "Individual quota reached."
+      else
+        "private"
+      end
+      save("agent.log", diagnostic)
       save("mode_meta.json", { models: [MODEL], cli_version: "1.6.4", task: task.name,
         mode_number: n, mode_name: agent_name, tampered_files: [] })
       if n == 3
@@ -135,20 +143,21 @@ class Lemans::Trial
         save("critic.json", { status: "revision_triggered", models: [MODEL], cli_version: "1.6.4",
           complete_prompt: true, tool_calls: 0, usage: { steps: 1 } })
       end
-      if kind.start_with?("agent_timeout")
-        response = Lemans::Agent::Response.new(outcome: Lemans::Result::Outcome.new(:agent_timeout), usage:)
-        diagnostic = kind == "agent_timeout_quota" ? "Model quota exceeded" : ""
+      if kind.start_with?("agent_timeout") || %w[quota uncertain].include?(kind)
+        save("preflight.json", Thread.current.fetch(:verification_preflight))
+        timeout = kind.start_with?("agent_timeout")
+        error = timeout ? nil : (quota ? "QZ-17" : "Individual quota reached.")
+        response = Lemans::Agent::Response.new(outcome: Lemans::Result::Outcome.new(timeout ? :agent_timeout : :agent_error),
+          usage:, error:)
+        invocation = Struct.new(:output, :exit_code).new(diagnostic, timeout ? 124 : 3)
         artifacts = {}
-        response = VerificationModes::TimeoutQuota.check(response, task, diagnostic, artifacts, :solver)
+        response = VerificationModes::TimeoutQuota.check(response, task, invocation, artifacts, :solver)
         artifacts.each { |name, bytes| save(name, bytes) }
         return result.failed!(:agent_error, response.error, usage:) if response.error?
       end
       case kind
       when "individual_quota"
         detail = "antigravity: no successful result (exit 3): Individual quota reached. Resets in 2h40m20s."
-        return result.failed!(:agent_error, detail, usage:)
-      when "quota", "uncertain"
-        detail = kind == "quota" ? "model quota exceeded" : "HTTP 429 SECRET"
         return result.failed!(:agent_error, detail, usage:)
       when "crash"
         exit! 9

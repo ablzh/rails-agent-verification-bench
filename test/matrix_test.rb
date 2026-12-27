@@ -30,11 +30,11 @@ def attempts = CSV.read("work/high-02/runs-attempts.csv", headers: true)
 def plan = JSON.parse(File.read("work/high-02/schedule.json"))
 
 sandbox do
-  # Stop at the first post-rejection probe, before attempt 002 is reserved.
+  # Reproduce the recorded stop before the first post-error probe existed.
   out = cli("--main", "--limit", "16", fast: true, ok: false,
-    outcomes: ["completed"] * 15 + ["individual_quota"], quota: [[6, 39]] * 16 + [["unknown", 38]])
+    outcomes: ["completed"] * 15 + ["individual_quota"], quota: [[6, 39]] * 16)
   raise "Unexpected boundary" unless attempts.size == 16 && records.count("grade") == 15 &&
-    out.include?("quota or preflight unavailable") && attempts[15]["scored"] == "false"
+    out.include?("Unresolved agent_error") && attempts[15]["scored"] == "false"
   schedule = "work/high-02/schedule.json"
   root = "work/high-02/matrix-runs"
   snapshot = -> { Dir["#{root}/**/*"].select { |p| File.file?(p) }.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] } }
@@ -44,7 +44,9 @@ sandbox do
   cell = plan["cells"].fetch(15)
   raise unless cell["cell_id"] == "r1__ft-active-storage-tracking__mode2-skills"
   require_relative "../lib/quota_continuation"
+  receipt = "#{root}/r1/#{cell['task']}/#{cell['mode']}/attempt-001/saved.json"
   registration = { schedule_sha256: Digest::SHA256.hexdigest(registered),
+    interrupted_receipt_sha256: Digest::SHA256.file(receipt).hexdigest,
     evidence_sha256: QuotaContinuation.evidence_sha256(plan, root), continuation_series: "amended" }
   options = { fast: true, series: "amended", amendment: registration }
   cli("--main", "--limit", "1", **options, series: "unregistered", ok: false)
@@ -57,7 +59,8 @@ sandbox do
   File.write(path, saved + "\n")
   cli("--main", "--limit", "1", **options, ok: false)
   File.binwrite(path, saved)
-  raise "Touched provider on failed validation" unless records.count("quota") == 17
+  cli("--main", "--limit", "1", **options, amendment: registration.merge(interrupted_receipt_sha256: "wrong"), ok: false)
+  raise "Touched provider on failed validation" unless records.count("quota") == 16
   preview = cli("--dry-run", "--no-quota-check", **options)
   raise preview unless preview.include?("done=15 | pending=345") && preview.include?("2 (quota)")
   cli("--main", "--limit", "1", **options, quota: [[0, 39], [99, 39]])
@@ -65,7 +68,7 @@ sandbox do
   raise "Incorrect restart" unless retry_row["cell_id"] == cell["cell_id"] && retry_row["action"] == "quota" &&
     retry_row["attempt"] == "attempt-002" && retry_row["scored"] == "true" &&
     attempts[15]["input_tokens"] == "100" && attempts[15]["scored"] == "false" &&
-    records.count("solve") == 17 && records.count("grade") == 16 && records.count("quota") == 19
+    records.count("solve") == 17 && records.count("grade") == 16 && records.count("quota") == 18
   metadata = Dir["#{root}/**/attempt-002/attempt.json"].fetch(0)
   raise unless JSON.parse(File.read(metadata))["parent_trial"] == attempts[15]["trial"]
   cli("--main", "--limit", "1", **options)
@@ -141,24 +144,38 @@ sandbox do
   puts "Confirmed timeout retries the same cell with a new solver and only one grade"
 end
 
+[[15, 42], [0, "unknown"]].each do |post_error|
+  sandbox do
+    text = cli("--main", "--limit", "1", fast: true, ok: false, outcomes: ["quota"],
+      quota: [[22, 45], post_error])
+    raise unless text.include?("timeout_quota.json") && attempts["scored"] == ["false"] &&
+      records.count("quota") == 2 && records.count("solve") == 1 && !records.include?("grade")
+    cli("--main", "--limit", "1", ok: false, quota: [[0, 0]])
+    raise "Used a later balance as evidence" unless records.count("quota") == 2 && attempts.size == 1
+  end
+end
+puts "Positive and unavailable post-error readings blocked retry across restarts"
+
 sandbox do
-  cli("--main", "--limit", "1", fast: true, outcomes: %w[quota verifier_error completed])
+  cli("--main", "--limit", "1", fast: true, outcomes: %w[quota verifier_error completed],
+    quota: [[6, 38], [0, 37], [96, 37]])
   raise unless attempts["action"] == %w[start quota reverify]
   raise unless attempts["input_tokens"] == ["100", "100", nil] && rows[0]["reward"] == "0.0"
-  raise unless records.count("quota") == 2 && records.count("setup") == 2 && records.count("grade") == 2
+  raise unless records.count("quota") == 3 && records.count("setup") == 2 && records.count("grade") == 2
   patches = Dir["work/**/agent.patch"].sort.map { |p| File.read(p) }
   raise unless patches[0] != patches[1] && patches[1] == patches[2]
   raise unless records.count("clean") == 3 && attempts["trial"].uniq.size == 3
   before = Dir["work/high-02/*.csv"].to_h { |f| [f, File.binread(f)] }
   cli("--export-only")
   raise "Cached export differed" unless before.size == 2 && before.all? { |f, bytes| File.binread(f) == bytes }
-  cli("--main", "--limit", "1", outcomes: ["uncertain"], ok: false)
+  cli("--main", "--limit", "1", outcomes: ["uncertain"], quota: [[4, 8], [0, 8]], ok: false)
   raise unless records.count("solve") == 3 && attempts.size == 4
   puts "Quota retries, interruption usage, unchanged regrade patch and ambiguous failures passed"
 end
 
 sandbox do
-  out = cli("--main", "--limit", "1", fast: true, outcomes: ["quota"] * 5, ok: false)
+  out = cli("--main", "--limit", "1", fast: true, outcomes: ["quota"] * 5,
+    quota: [[6, 38], [0, 37]] * 4, ok: false)
   raise out unless out.include?("after 4 attempts") && attempts.size == 4
   cli("--main", "--limit", "1", ok: false)
   raise unless records.count("solve") == 4
@@ -285,8 +302,8 @@ interrupt("grade", :int, outcomes: ["verifier_error"])
 interrupt("solve", :stop, outcomes: ["crash"], crash: true)
 interrupt("WAITING FOR QUOTA", :stop, quota: [[1, 0]])
 interrupt("WAITING FOR QUOTA", :int, tty: true, quota: [[0, 4]])
-interrupt("Retry delay", :stop, outcomes: ["quota"])
-interrupt("Retry delay", :int, outcomes: ["quota"])
+interrupt("Retry delay", :stop, outcomes: ["quota"], quota: [[10, 5], [0, 4]])
+interrupt("Retry delay", :int, outcomes: ["quota"], quota: [[10, 5], [0, 4]])
 
 sandbox do
   args = %w[--pilot ft-card-reactions --output pilot]

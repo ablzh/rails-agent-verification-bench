@@ -5,20 +5,6 @@ require "shellwords"
 require "time"
 
 module Provider
-  # Match the rejection itself, including Lemans and reviewer envelopes.
-  # A percentage, a quoted example or a generic HTTP 429 is insufficient.
-  QUOTA_NAME = /(?:(?:your|the) )?(?:(?:individual|model|weekly) )?quota(?: limit)?/i
-  QUOTA_REJECTION = /
-    \A\s*(?:critic\s+unavailable:\s*)?
-    (?:antigravity:\s+no\s+successful\s+result\s+\(exit\s+\d+\):\s*)?(?:error:\s*)?
-    (?:
-      #{QUOTA_NAME}\s+(?:has\s+been\s+|is\s+)?(?:exceeded|exhausted|depleted|reached)
-      | (?:you(?:\s+have|'ve)?\s+)?(?:exceeded|exhausted|reached)\s+#{QUOTA_NAME}
-      | quota_exceeded
-    )
-    (?=\s*\z|[.!](?:\s|\z)|\s+for\s+(?:this\s+)?(?:model|gemini)\b|\s+at\s+(?:solver|critic|revision)\s+timeout\z)
-  /ix
-
   # Lemans normally falls back to GEMINI_API_KEY if it cannot find OAuth.
   # Apply the same policy to the original call, critic and resumed conversation.
   module Subscription

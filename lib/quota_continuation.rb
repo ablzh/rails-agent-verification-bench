@@ -16,6 +16,13 @@ module QuotaContinuation
 
   def registered?(plan) = plan.dig("inputs", "series") == ORIGINAL
 
+  # Adjudicated before post-error metering existed. This exact receipt
+  # remains eligible without inventing a historical usage measurement.
+  def historical_interruption?(plan, cell, path)
+    registered?(plan) && cell.fetch("cell_id") == CELL && File.basename(path) == "attempt-001" &&
+      Digest::SHA256.file(File.join(path, "saved.json")).hexdigest == registration.fetch("interrupted_receipt_sha256")
+  end
+
   # The pinned execution digest covers this module. Read it from the
   # committed addendum once, outside the measured work of any trial.
   def registration
