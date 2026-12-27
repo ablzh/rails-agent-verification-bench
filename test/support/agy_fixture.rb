@@ -5,6 +5,7 @@ ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"] = File.expand_path(__FILE__) # credential-fr
 require_relative "../../lib/series"
 ID = "12345678-1234-1234-1234-123456789012"
 MODEL = "gemini-helium-high"
+OBJECTION = "Location: file.rb:3\nTrigger: empty input\nImpact: raises an exception\nFix: handle empty input"
 Receipt = Struct.new(:output, :duration, :exit_code) do
   def success? = exit_code == 0
   def open_output
@@ -107,7 +108,7 @@ class InMemoryRunner
     if kind == :initial && @first == 5400
       return Receipt.new(lines.join("\n"), @first, 124)
     end
-    lines << JSON.generate(event: "result", result: { conversation_id: id, status: "SUCCESS", usage: usage, response: kind == :critic ? Thread.current[:reply] : "done" })
+    lines << JSON.generate(event: "result", result: { conversation_id: id, status: "SUCCESS", usage: usage, response: kind == :critic ? (Thread.current[:reply] == :quota_revision ? OBJECTION : Thread.current[:reply]) : "done" })
     Receipt.new(lines.join("\n"), kind == :initial ? @first : 300, 0)
   end
 end

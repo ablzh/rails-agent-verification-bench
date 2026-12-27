@@ -9,7 +9,7 @@ def simulate(remaining:, stall: :initial, diagnostics: [], mode: 1, reset_in: 18
   Thread.current[:remaining], Thread.current[:stall] = remaining, stall
   Thread.current[:diagnostics], Thread.current[:probes] = diagnostics, 0
   Thread.current[:no_init] = no_init
-  Thread.current[:reply] = "Review this issue"
+  Thread.current[:reply] = OBJECTION
   Thread.current[:verification_preflight] = %w[5h weekly].map do |label|
     { label:, remaining_pct: 90, reset_at: (Time.now.utc + reset_in).iso8601 }
   end

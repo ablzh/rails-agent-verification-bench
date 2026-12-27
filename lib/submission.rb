@@ -91,6 +91,7 @@ module VerificationModes
       # One NDJSON user message, including all pages, irrespective of ARG_MAX.
       input = JSON.generate(event: "user", message: { role: "user", content: text }) + "\n"
       write_remote_file(env, "/run/revision-input", input)
+      raise DeadlineExpired unless env.remaining.positive?
       @override_timeout = profile.timeout + prior.dig("timing", "executor_elapsed_seconds")
       response = timed(:revision) do
         @invoke.call(initial.raw_result) { |stream| @artifacts["revision.log"] = stream.read }
@@ -107,6 +108,14 @@ module VerificationModes
       return failure(response, "Invalid revision session") unless valid
       return failure(response, "Incomplete revision report") unless @phases["delivered"] || response.outcome.agent_timeout?
       response
+    rescue DeadlineExpired
+      # Preparation can consume the last fraction of a second. No native
+      # user turn exists if the bounded CLI command could not start.
+      last = @phases["intervals"].last
+      last["phase"] = "revision_setup" if last && last["phase"] == "revision"
+      @phases.delete("revision_start")
+      @phases["revision_skipped"] = "deadline"
+      raise
     ensure
       @revision_prompt = @override_timeout = nil
     end

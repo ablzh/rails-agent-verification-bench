@@ -70,8 +70,8 @@ module SessionEvidence
     limits = phases.fetch("budget_s")
     raise "Invalid deadline" unless limits == 5400 && phases.fetch("elapsed_s") >= 0
     order = case mode
-    when 3..5 then %w[agent first_check revision final_check]
-    when 6 then %w[agent review_setup critic revision]
+    when 3..5 then %w[agent first_check revision_setup revision final_check]
+    when 6 then %w[agent review_setup critic revision_setup revision]
     else ["agent"]
     end
     finish = 0
@@ -85,6 +85,10 @@ module SessionEvidence
     raise "Invalid phase sequence" unless sequence.first == "agent" && sequence == (order & sequence) &&
       finish <= phases["elapsed_s"] + 0.00011
     revised = !!phases["revision"]
+    if phases["revision_skipped"] || sequence.include?("revision_setup")
+      raise "Invalid revision skip" unless !revised && phases["revision_skipped"] == "deadline" &&
+        phases["elapsed_s"] >= limits
+    end
     raise "Unexpected revision" unless (mode >= 3 || !revised) && raw.fetch("streams").size == (revised ? 2 : 1) &&
       sequence.include?("revision") == revised
     if revised
@@ -163,7 +167,8 @@ module SessionEvidence
     raise "Changed review prompt" unless prompts.one? &&
       Digest::SHA256.hexdigest(Delivery.request(prompts.first.fetch("content"))) == review["prompt_sha256"]
     text = reviewer.fetch("streams").last.reverse.find { |e| e["event"] == "result" }&.dig("result", "response").to_s.strip
-    raise "Invalid reviewer verdict" unless review["complete_prompt"] && !text.empty? && text == review["critique"] &&
+    raise "Invalid reviewer verdict" unless review["complete_prompt"] && text == review["critique"] &&
+      VerificationModes::Reviewer.verdict(text) == review.fetch("verdict") &&
       (text == "APPROVED" ? status == "completed_approved" && review["verdict"] == "approved" :
         %w[revision_triggered no_revision_time].include?(status) && review["verdict"] == "objections")
   end

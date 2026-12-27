@@ -11,13 +11,28 @@ module VerificationModes
         Independently review the implementation of this ticket in /app. Inspect the local
         changes with git diff --cached --binary and consult the rest of the project as useful.
         The project is read-only. You may run diagnostics and visible tests. Use /tmp for scratch files.
-        Report concrete defects, regressions or missing requirements. For each objection
-        give the location, triggering conditions, consequence and a suggested fix.
+        Look for concrete defects, regressions and missing requirements.
         If there are no confirmed objections, reply with the single word APPROVED.
+        Otherwise return only the objections. For each, use these four lines in order.
+        Location: file and line or identifiable code
+        Trigger: conditions under which the problem occurs
+        Impact: observable consequence
+        Fix: suggested correction
 
         === TICKET ===
         #{task.instruction}
       PROMPT
+    end
+
+    # This validates the presence of a complete report. Validity of the
+    # underlying objections still requires the planned manual assessment.
+    def self.verdict(text)
+      return "approved" if text == "APPROVED"
+      labels = text.lines.filter_map do |line|
+        line[/\A[\s*>#\d.)-]*(location|trigger|impact|fix)[*\s]*:[*\s]*[^*\s]/i, 1]&.downcase
+      end
+      return if labels.empty? || labels.each_slice(4).any? { |group| group != %w[location trigger impact fix] }
+      "objections"
     end
 
     def review(task, env, prompt, &log)
@@ -100,9 +115,10 @@ module VerificationModes
         end
         raise "Incomplete reviewer prompt" unless report["complete_prompt"]
         text = raw.fetch("streams").last.reverse.find { |r| r["event"] == "result" }&.dig("result", "response").to_s.strip
-        raise "Missing reviewer verdict" if text.empty? || text.casecmp?("ACK")
+        verdict = Reviewer.verdict(text)
+        raise "Missing or incomplete reviewer verdict" unless verdict
         report["critique"] = text
-        report["verdict"] = text == "APPROVED" ? "approved" : "objections"
+        report["verdict"] = verdict
       end
 
       if report["verdict"] == "approved"
