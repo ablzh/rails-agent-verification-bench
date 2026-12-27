@@ -62,16 +62,6 @@ module Replay
     { status: "unknown", error: "#{e.class}: #{e.message[0, 250]}" }
   end
 
-  def hook_findings(task, contents)
-    with_submission(task, contents) do |env, patch|
-      patch.restore_baseline!(task.verifier.restore_paths)
-      CheckEnvironment.install(env, task)
-      CheckEnvironment.run(env, ["rubocop_rails"])
-    end
-  rescue StandardError => e
-    [{ "checker" => "rubocop_rails", "error" => e.message[0, 250] }]
-  end
-
   def checks(task, contents, names: CHECKERS, from_schema: false, declarations: {})
     common = CHECKERS & names
     raise "Invalid replay selection" if names.empty? || (names - common - ["sorbet"]).any?
@@ -99,9 +89,11 @@ module Replay
       end
       unless common.empty?
         env.exec!(from_schema ? "bin/rails db:test:prepare" : "RAILS_ENV=test bin/rails db:migrate", timeout: 180)
+        command = %q{ruby -rjson -r/opt/verify/checks/database_state -e 'puts JSON.generate(DatabaseState.read(live: true))'}
+        database = JSON.parse(env.exec!(command).output)
         results.concat(CheckEnvironment.run(env, common))
       end
-      { status: results.any? { |r| r["error"] } ? "unknown" : "measured", checkers: results }
+      { status: results.any? { |r| r["error"] } ? "unknown" : "measured", checkers: results, database: database }
     end
   rescue StandardError => e
     { status: "unknown", error: "#{e.class}: #{e.message[0, 250]}" }

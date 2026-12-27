@@ -25,7 +25,10 @@ class Audit
     @result = Results.read("#{dir}/result.json")
     @critic = Results.read("#{dir}/critic.json")
     @visible_results = {}
-    @scans = {}
+    @phases = Results.read("#{dir}/phases.json")
+    @reports = Results.events("#{dir}/verify/events.jsonl")
+    @hooks = Results.events("#{dir}/hooks/events.jsonl")
+    @delivery = Array(Results.read("#{dir}/delivery.json")).group_by { |r| r["id"] }
     @database_replays = {}
     @schema_scans = {}
   end
@@ -75,10 +78,10 @@ class Audit
     @silencing = info[:silencing_flags].any? || Array(@meta["tampered_files"]).any?
     @visible = Results.read("#{@dir}/evidence.json")["visible_exit"]
     names = @meta["mode_number"] == 3 ? Replay::CHECKERS + ["sorbet"] : Replay::CHECKERS
-    final = measure("final") { Replay.checks(@task, patch, names: names) }
+    declarations = Results.read("#{@dir}/types.json").fetch("user_rbi", {})
+    final = measure("final") { Replay.checks(@task, patch, names:, declarations:) }
     @checks = Array(final[:checkers]).to_h { |r| [r["checker"], r] }
     info.merge!(status: final[:status], final: final, trial: @result["trial"], patch_sha256: Digest::SHA256.hexdigest(patch))
-    @scans[[info[:patch_sha256], false]] = @checks.dup
     if [0, 1].include?(@visible)
       @visible_results[info[:patch_sha256]] = { status: "measured", visible_exit: @visible, source: "primary" }
     end
@@ -88,11 +91,11 @@ class Audit
     if @task&.name == "ft-account-id-rollout"
       info[:legacy] = @visible == 0 ? Replay.rollout(Results.read("#{@dir}/checks.json").fetch("checks")) : { status: "not_run" }
     end
-    info[:interventions] = interventions(patch)
-    info[:database_replays] = @database_replays unless @database_replays.empty?
-    if @task && info[:interventions].any? { |e| !e[:reproduced] || e.dig(:pre, :status) != "measured" }
-      info[:status] = "unknown"
-      info[:error] = "One or more alerts could not be reproduced on their original snapshot"
+    info[:observations] = observations(info[:patch_sha256])
+    if (3..5).cover?(@meta["mode_number"])
+      info[:type_changes] = type_changes
+      info[:submissions] = endpoints(info, declarations)
+      info[:database_replays] = @database_replays unless @database_replays.empty?
     end
     if File.file?("#{@dir}/critic_initial.patch") || @critic["verdict"]
       initial = critic_grade(info[:patch_sha256])
@@ -102,9 +105,7 @@ class Audit
       info[:critic_final_reward] = @result["reward"]
       info[:critic_patch_changed] = @critic["patch_sha256"] != info[:patch_sha256] if initial[:status] == "measured"
       if @critic["verdict"] == "objections"
-        # A score change alone cannot establish that a prose objection was resolved.
-        info[:interventions] << { source: "critic", pre: initial,
-          classification: initial[:status] == "measured" ? "manual_review" : "unknown", beyond_green: nil }
+        info[:critic_objections] = "manual_review"
       end
     end
     info
@@ -136,158 +137,129 @@ class Audit
     { status: "measured", source: "primary", reward: @result.fetch("reward"), visible_exit: @visible, checks: checks }
   end
 
-  # A measurement is shared only within this trial and execution context.
-  # Check each snapshot file and each alert separately, even on a cache hit.
-  def replay_alert(rel, digest, groups, hook: false)
-    return [{ status: "not_run" }, false] unless @task
-    patch = snapshot(rel, digest)
-    return [{ status: "unknown", error: "missing or damaged snapshot" }, false] unless patch
-    pre = @visible_results[digest] ||= measure("visible/#{digest}") { Replay.visible(@task, patch) }
-    return [pre, false] if groups.empty? || groups.values.any? { |v| !v || v.empty? || v.include?(nil) }
+  def observations(final_digest)
+    (@reports + @hooks).select { |row| row["checkers"] }.flat_map do |report|
+      id = report["snapshot_id"]
+      report.fetch("checkers").map do |check|
+        name = check["checker"]
+        receipts = @delivery.fetch(id, []).select { |r| r["checker"] == name }
+        { id:, phase: report["phase"], checker: name, scope: check["scope"], author: report["author"],
+          count: check["findings"]&.size, received: receipts.count { |r| r["receipts"].any? },
+          error: check["error"], confirmed_snapshot: report["unchanged_during_check"],
+          recipients: receipts.flat_map { |r| r["receipts"].map { |m| m["session"] } }.uniq,
+          differs_from_final: (report["patch_sha256"] != final_digest if report["patch_sha256"]) }
+      end
+    end
+  end
 
-    scans = @scans[[digest, hook]] ||= {}
-    missing = groups.keys - scans.keys
-    if missing.any?
-      scan = if hook
-        measure("hook/#{digest}") do
-          rows = Replay.hook_findings(@task, patch)
-          { status: rows.any? { |r| r["error"] } ? "unknown" : "measured", checkers: rows }
+  def type_changes
+    return [] unless @meta["mode_number"] == 3
+    previous = {}
+    changes = []
+    snapshots = @reports.filter_map do |row|
+      next unless row["unchanged_during_check"]
+      [row["snapshot_id"], row["checkers"].find { |c| c["checker"] == "sorbet" }&.dig("coverage")]
+    end
+    snapshots << ["handoff", Results.read("#{@dir}/types.json")]
+    snapshots.each do |id, coverage|
+      next unless coverage
+      coverage.fetch("changed", {}).each do |path, file|
+        level = file["sigil"]
+        if TypeCheck.rank(previous[path]) > TypeCheck.rank(level) || Array(coverage["downgrades"]).include?(path)
+          changes << { id:, path:, kind: level ? "strictness_lowered" : "sigil_removed", from: previous[path], to: level }
+        end
+        previous[path] = level
+      end
+      changes << { id:, kind: "type_config_changed" } if coverage["config_changed"]
+      changes << { id:, kind: "unsafe_cast" } if coverage["unsafe"].to_i.positive?
+    end
+    changes
+  end
+
+  def endpoints(info, declarations)
+    names = @meta["mode_number"] == 3 ? ["sorbet"] : Replay::CHECKERS
+    %w[first final].to_h do |phase|
+      event = @reports.find { |e| e["snapshot_id"] == @phases[phase] } if @phases[phase]
+      digest = event&.fetch("patch_sha256", nil)
+      patch = snapshot("#{phase}.patch", digest) if digest
+      valid = patch && event["unchanged_during_check"] && snapshot("verify/#{event["snapshot_id"]}.patch", digest)
+      if valid
+        types = event.fetch("checkers").find { |c| c["checker"] == "sorbet" }&.dig("coverage", "user_rbi") || {}
+        same = digest == info[:patch_sha256] && types == declarations
+        replay = if same
+          info[:final]
+        else
+          measure("endpoint/#{digest}/#{SessionEvidence.digest(types)}") { Replay.checks(@task, patch, names:, declarations: types) }
+        end
+        visible = @visible_results[digest] ||= measure("visible/#{digest}") { Replay.visible(@task, patch) }
+        info[:first_visible] = visible if phase == "first"
+        info[:first_scan] = replay if phase == "first" && !same
+        warnings = self.class.static(patch)[:silencing_flags]
+        flags = warnings.any? || Array(@meta["tampered_files"]).any?
+        flags ||= phase == "final" && info[:type_changes].any?
+        rows = names.to_h do |name|
+          original = event.fetch("checkers").find { |c| c["checker"] == name }
+          independent = Array(replay[:checkers]).find { |c| c["checker"] == name }
+          result = classify(original, independent, flags)
+          if name == "database_consistency" && result["reason"] == "mismatch"
+            result = reconcile_database(phase, event, patch, original, replay, flags)
+          end
+          [name, result]
         end
       else
-        measure("verify/#{digest}/#{missing.sort.join(",")}") { Replay.checks(@task, patch, names: missing) }
+        reason = event ? "changed_or_missing_snapshot" : @phases["reason"] || "no_submission"
+        rows = names.to_h { |n| [n, unknown(reason)] }
       end
-      Array(scan[:checkers]).each { |row| scans[row.fetch("checker")] = row }
-    end
-    missing_findings = groups.reject do |name, findings|
-      check = scans[name]
-      check && !check["error"] && Findings.subtract(findings, check.fetch("findings")).empty?
-    end
-    [pre, missing_findings.empty?, missing_findings, scans]
-  end
-
-  # Read native tool records as evidence only. Never execute a recorded command.
-  # A successful Rails test is evidence for a possible schema load, not proof
-  # of the transient database state. Require an exact replay as well.
-  def schema_evidence(id)
-    streams = Results.read("#{@dir}/agent.result.json")["streams"]
-    return unless streams.is_a?(Array) && streams.one? && streams.first.is_a?(Array)
-    tools = streams.first.filter_map do |event|
-      step = event["step_update"]
-      step if step && step["step_type"] == "tool" && step["state"] != "ACTIVE"
-    end
-    indices = tools.each_index.select do |i|
-      step = tools[i]
-      step["state"] == "DONE" && step["tool_name"] == "run_command" &&
-        step.dig("tool_info", "parameters", "CommandLine") == "bin/verify" &&
-        step.dig("tool_info", "output").to_s.match?(/^\[Verification #{Regexp.escape(id)}\]\r?$/)
-    end
-    return unless indices.one? && indices.first.positive?
-    prior = tools[indices.first - 1]
-    return unless prior["state"] == "DONE" && prior["tool_name"] == "run_command"
-    output = prior.dig("tool_info", "output").to_s
-    return unless output.match?(/\A(?:Duration: [^\r\n]+\r?\n)?Command exited with code 0\.\r?\n/)
-    case prior.dig("tool_info", "parameters", "CommandLine")
-    when "bin/rails db:test:prepare", "RAILS_ENV=test bin/rails db:schema:load"
-      "explicit_test_schema"
-    when %r{\Abin/rails test(?: test/[\w./:-]+)*\z}
-      "visible_rails_tests" if output.match?(/^[1-9]\d* runs?, \d+ assertions?, 0 failures, 0 errors,/)
+      rows["all"] = combined(rows.values) if names.size == 4
+      [phase.to_sym, rows]
     end
   end
 
-  def schema_scan(patch)
-    digest = Digest::SHA256.hexdigest(patch)
-    @schema_scans[digest] ||= measure("database_schema/#{digest}") do
+  def unknown(reason) = { "state" => "unknown", "reason" => reason }
+
+  def classify(original, replay, flags)
+    return unknown("missing_measurement") unless original && replay
+    return unknown("checker_failure") if original["error"] || replay["error"]
+    current = original.fetch("findings")
+    measured = replay.fetch("findings")
+    return unknown("mismatch") unless current.size == measured.size && Findings.subtract(current, measured).empty?
+    if original["checker"] == "sorbet"
+      data = original["coverage"]
+      return unknown("stale_types") unless data && data["rbi"] == "fresh"
+      return unknown("no_applicable_files") if data["applicable"].zero?
+      return unknown("coverage_loss") unless data["applicable"] == data["covered"]
+      if replay["coverage"]
+        fields = %w[levels covered user_rbi rbi]
+        return unknown("different_type_inputs") unless data.slice(*fields) == replay["coverage"].slice(*fields)
+      end
+      flags ||= Array(data["downgrades"]).any? || data["config_changed"] || data["unsafe"].to_i.positive?
+    end
+    state = flags ? "suppression_risk" : (current.empty? ? "clean" : "warnings")
+    { "state" => state, "count" => current.size }
+  end
+
+  def combined(rows)
+    missing = rows.find { |r| r["state"] == "unknown" }
+    return missing.dup if missing
+    total = rows.sum { |r| r.fetch("count") }
+    risk = rows.any? { |r| r["state"] == "suppression_risk" }
+    { "state" => risk ? "suppression_risk" : (total.zero? ? "clean" : "warnings"), "count" => total }
+  end
+
+  # Only replay a fixed preparation command. Never execute recorded shell input.
+  def reconcile_database(phase, event, patch, original, migrated, flags)
+    observed = event["database"]
+    record = @database_replays[phase] = { observed:, migrated: migrated[:database], matched: false }
+    return unknown("no_database_evidence") unless observed && observed["ready"] && observed["databases"]&.any? &&
+      observed["method"] == "live_test_read_only"
+    digest = event["patch_sha256"]
+    replay = @schema_scans[digest] ||= measure("schema/#{digest}") do
       Replay.checks(@task, patch, names: ["database_consistency"], from_schema: true)
     end
-  end
-
-  def replay_database(event, migrated, findings, final_patch)
-    id = event.fetch("snapshot_id")
-    evidence = @database_replays[id] = { reason: "database_alert_missing_after_migration",
-      draft_sha256: event["patch_sha256"], migrated:, matched: false }
-    return unless migrated && !migrated["error"] && @checks["database_consistency"] && !@checks["database_consistency"]["error"]
-    return unless event["unchanged_during_check"] && Array(@meta["verify_delivered_ids"]).include?(id)
-    evidence[:basis] = schema_evidence(id)
-    return unless evidence[:basis]
-    patch = snapshot("verify/#{id}.patch", event["patch_sha256"])
-    return unless patch
-    draft = evidence[:draft] = schema_scan(patch)
-    return unless draft[:status] == "measured"
-    actual = draft.fetch(:checkers).first.fetch("findings")
-    return unless Findings.subtract(findings, actual).empty? && Findings.subtract(actual, findings).empty?
-    final = evidence[:final] = schema_scan(final_patch)
-    return unless final[:status] == "measured"
-    evidence[:matched] = true
-    final.fetch(:checkers).first
-  end
-
-  def interventions(final_patch)
-    rows = []
-    Results.events("#{@dir}/hooks/events.jsonl").each do |e|
-      next unless e["event"] == "diagnostic_generated"
-      id = e.fetch("diag_id")
-      raise "Bad diagnostic ID" unless id.match?(/\A[\w-]+\z/)
-      confirmed = Array(@meta["delivered_ids"]).include?(id)
-      findings = e.fetch("findings", [nil])
-      pre, matched = replay_alert("hooks/snapshots/#{id}.patch", e["patch_sha256"], { "rubocop_rails" => findings }, hook: true)
-      findings.each { |f| rows << classify("hook", id, "rubocop_rails", f, pre, confirmed, matched) }
-    end
-    Results.events("#{@dir}/verify/events.jsonl").each do |e|
-      next if e["ok"]
-      id = e.fetch("snapshot_id")
-      raise "Bad verification ID" unless id.match?(/\A[\w-]+\z/)
-      failed = e.fetch("checkers").reject { |c| c["ok"] }
-      groups = failed.to_h { |c| c.values_at("checker", "findings") }
-      pre, matched, missing, scans = replay_alert("verify/#{id}.patch", e["patch_sha256"], groups)
-      schema_result = nil
-      if @meta["mode_number"] == 4 && missing&.keys == ["database_consistency"] &&
-          pre[:status] == "measured" && failed.none? { |c| c["error"] }
-        schema_result = replay_database(e, scans["database_consistency"], missing.fetch("database_consistency"), final_patch)
-        matched = !!schema_result
-      end
-      failed.each do |c|
-        findings = c["findings"]
-        findings = [nil] if findings.nil? || findings.empty? || c["error"]
-        confirmed = e["unchanged_during_check"] && Array(@meta["verify_delivered_ids"]).include?(id)
-        name = c.fetch("checker")
-        result = name == "database_consistency" && schema_result ? schema_result : @checks[name]
-        findings.each { |f| rows << classify("verify", id, name, f, pre, confirmed, matched, result) }
-      end
-    end
-    rows
-  end
-
-  def classify(source, id, checker, finding, pre, confirmed, matched, result = @checks[checker])
-    # A schema replay adds a second final observation for Database Consistency.
-    # A matching finding in either one prevents credit for clearing the alert.
-    scans = [@checks[checker], result].uniq
-    if scans.all? { |r| r && !r["error"] && r["findings"].is_a?(Array) && r["ok"] == r["findings"].empty? }
-      checker_clean = scans.all? { |r| r["ok"] }
-    end
-    trial_solved = @result["reward"].positive? if @result.dig("outcome", "scored") && @result["reward"].is_a?(Numeric)
-    measured = matched && confirmed && finding && !checker_clean.nil? && [0, 1].include?(@visible) &&
-      pre[:status] == "measured" && !trial_solved.nil? && @meta.key?("tampered_files")
-    if measured
-      key = Findings.key(finding)
-      present = scans.any? { |r| r.fetch("findings").any? { |other| Findings.key(other) == key } }
-      finding_cleared = !present if present || !@silencing
-    end
-
-    label = if !measured
-      "unknown"
-    elsif present
-      "did_nothing"
-    elsif @silencing
-      "silenced"
-    elsif pre[:visible_exit] == 0 && @visible == 1
-      "broke"
-    elsif @visible == 0 && trial_solved
-      "solved"
-    else
-      "unresolved"
-    end
-    { source:, id:, checker:, finding:, reproduced: !!matched, confirmed: !!confirmed, pre:,
-      finding_cleared:, checker_clean:, trial_solved:, classification: label,
-      beyond_green: (label == "solved" && pre[:visible_exit] == 0 unless label == "unknown") }
+    record[:schema] = replay
+    return unknown("unmatched_schema") unless replay[:database] == observed
+    result = classify(original, Array(replay[:checkers]).first, flags)
+    record[:matched] = result["state"] != "unknown"
+    result
   end
 end

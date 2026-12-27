@@ -7,8 +7,8 @@ require "digest"
 module DatabaseState
   module_function
 
-  def read
-    return { "method" => "fixture", "ready" => true } unless File.file?("/run/verification-base")
+  def read(live: File.file?("/run/verification-base"))
+    return { "method" => "fixture", "ready" => true } unless live
     databases = { "primary" => ["storage/test.sqlite3", "db/migrate", "db/schema_sqlite.rb"] }
     databases["saas"] = ["storage/test_saas.sqlite3", "saas/db/migrate", "saas/db/saas_schema_sqlite.rb"] if ENV["SAAS"] == "1"
     states = databases.transform_values do |path, folder, schema|

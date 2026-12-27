@@ -34,7 +34,7 @@ paths.each do |path|
     errors += 1
     next
   end
-  puts "#{result["trial"]} #{info[:status]} findings=#{info[:total_new_findings].inspect} interventions=#{info[:interventions]&.size}"
+  puts "#{result["trial"]} #{info[:status]} findings=#{info[:total_new_findings].inspect} observations=#{info[:observations]&.size}"
   errors += 1 if info[:status] == "unknown"
 end
 abort "#{errors} incomplete audits, see audit.json" if errors.positive?
