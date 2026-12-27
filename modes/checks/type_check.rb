@@ -108,7 +108,7 @@ module TypeCheck
     FileUtils.rm_rf("#{root}/sorbet/rbi/dsl")
     %w[db:test:prepare db:migrate dsl].each do |step|
       cmd = step == "dsl" ? %w[tapioca dsl --environment test --workers 2] : ["rails", step]
-      out, err, status = Open3.capture3(vars(root), "bundle", "exec", *cmd, chdir: root)
+      out, err, status = with_bundle(root) { |env| Open3.capture3(env, "bundle", "exec", *cmd, chdir: root) }
       raise "#{step} failed: #{(err + out)[0, 340]}" unless status.success?
     end
     Dir.glob("sorbet/rbi/dsl/**/*.rbi", base: root).sort.to_h do |p|
@@ -116,9 +116,17 @@ module TypeCheck
     end
   end
 
-  def vars(root)
-    { "BASE_GEMFILE" => File.join(root, ENV.fetch("VERIFY_BASE_GEMFILE", "Gemfile")),
-      "BUNDLE_GEMFILE" => "/opt/verify/Gemfile", "RAILS_ENV" => "test" }
+  # The billing image has two local path gems rooted in /app. Bundler
+  # otherwise attempts to rewrite the shared lock for each scratch tree.
+  def with_bundle(root, overlay = "/opt/verify")
+    Dir.mktmpdir("types-bundle") do |dir|
+      gemfile = "#{dir}/Gemfile"
+      FileUtils.cp("#{overlay}/Gemfile", gemfile)
+      lock = File.read("#{overlay}/Gemfile.lock").gsub(%r{^  remote: /app/}) { "  remote: #{root}/" }
+      File.write("#{gemfile}.lock", lock)
+      yield({ "BASE_GEMFILE" => File.join(root, ENV.fetch("VERIFY_BASE_GEMFILE", "Gemfile")),
+        "BUNDLE_GEMFILE" => gemfile, "BUNDLE_FROZEN" => "true", "RAILS_ENV" => "test" })
+    end
   end
 
   def scan(root, files, levels)
@@ -133,7 +141,7 @@ module TypeCheck
         File.write("#{temp}/overrides.yaml", overrides.map { |k, v| "#{k.inspect}: #{JSON.generate(v)}" }.join("\n") + "\n")
         args << "--typed-override=#{temp}/overrides.yaml"
       end
-      out, err, status = Open3.capture3(vars(root), *args, chdir: root)
+      out, err, status = with_bundle(root) { |env| Open3.capture3(env, *args, chdir: root) }
       findings = Findings.parse("sorbet", out + err)
       count = (out + err)[/^Errors: (\d+)/, 1]
       unless [0, 100].include?(status.exitstatus) && (status.success? || (count && count.to_i == findings.size))

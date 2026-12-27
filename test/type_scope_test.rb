@@ -3,6 +3,20 @@
 require "tmpdir"
 require_relative "../modes/checks/type_check"
 
+Dir.mktmpdir do |overlay|
+  lock = "PATH\n  remote: /app/saas\nPATH\n  remote: /app/vendor/gems/queenbee\nPATH\n  remote: /usr/local/bundle/gems/foo\n"
+  File.write("#{overlay}/Gemfile.lock", lock)
+  File.write("#{overlay}/Gemfile", "# fixture")
+  TypeCheck.with_bundle("/tmp/project", overlay) do |vars|
+    gemfile = vars.fetch("BUNDLE_GEMFILE")
+    raise unless File.read(gemfile) == "# fixture" && vars["BUNDLE_FROZEN"] == "true"
+    raise unless File.read("#{gemfile}.lock") == lock.gsub("/app/", "/tmp/project/")
+    raise if gemfile == "#{overlay}/Gemfile"
+  end
+  raise unless File.read("#{overlay}/Gemfile.lock") == lock
+end
+puts "Scratch bundle relocates only application paths and keeps the verifier lock intact"
+
 Dir.mktmpdir do |dir|
   Dir.chdir(dir) do
     %w[app lib test db saas/app].each { |part| FileUtils.mkdir_p(["current/#{part}", "task/#{part}"]) }

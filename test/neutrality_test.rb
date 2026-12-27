@@ -9,7 +9,9 @@ STDOUT.sync = true
 config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 expected = Replay::CHECKERS + ["sorbet"]
 failures = []
-config.tasks.each do |task|
+tasks = config.tasks.select { |task| ARGV.empty? || ARGV.include?(task.name) }
+abort "Unknown task" unless ARGV.empty? || ARGV.sort == tasks.map(&:name).sort
+tasks.each do |task|
   CheckEnvironment.offline(task) do |env|
     CheckEnvironment.install(env, task)
     CheckEnvironment.types(env)
@@ -26,7 +28,9 @@ config.tasks.each do |task|
       command = Provider.run_as_solver("/home/solver", "ruby -e #{Shellwords.escape(script)}")
       JSON.parse(env.exec!(command, timeout: 240).output)
     end
+    lock = env.exec!("sha256sum /opt/verify/Gemfile.lock").output
     rows = run.call(expected)
+    raise "Verifier lock changed" unless lock == env.exec!("sha256sum /opt/verify/Gemfile.lock").output
     fresh = rows.to_h { |r| [r["checker"], r["error"] || r["findings"].size] }
     ok = fresh.keys.sort == expected.sort && rows.all? { |r| r["ok"] }
     failures << task.name unless ok
@@ -51,4 +55,4 @@ config.tasks.each do |task|
   end
 end
 abort "Baseline mismatch #{failures.inspect}" unless failures.empty?
-puts "Independent clean-state controls passed on #{config.tasks.size} tasks"
+puts "Independent clean-state controls passed on #{tasks.size} tasks"
