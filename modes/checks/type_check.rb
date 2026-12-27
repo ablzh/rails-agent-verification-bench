@@ -106,10 +106,12 @@ module TypeCheck
   def generate(root)
     # Always regenerate from the submitted tree and a fresh test database.
     FileUtils.rm_rf("#{root}/sorbet/rbi/dsl")
-    %w[db:test:prepare db:migrate dsl].each do |step|
-      cmd = step == "dsl" ? %w[tapioca dsl --environment test --workers 2] : ["rails", step]
-      out, err, status = with_bundle(root) { |env| Open3.capture3(env, "bundle", "exec", *cmd, chdir: root) }
-      raise "#{step} failed: #{(err + out)[0, 340]}" unless status.success?
+    with_bundle(root) do |env|
+      %w[db:test:prepare db:migrate dsl].each do |step|
+        cmd = step == "dsl" ? %w[tapioca dsl --environment test --workers 2] : ["rails", step]
+        out, err, status = Open3.capture3(env, "bundle", "exec", *cmd, chdir: root)
+        raise "#{step} failed: #{(err + out)[0, 340]}" unless status.success?
+      end
     end
     Dir.glob("sorbet/rbi/dsl/**/*.rbi", base: root).sort.to_h do |p|
       [p, Digest::SHA256.file(File.join(root, p)).hexdigest]
@@ -124,8 +126,13 @@ module TypeCheck
       FileUtils.cp("#{overlay}/Gemfile", gemfile)
       lock = File.read("#{overlay}/Gemfile.lock").gsub(%r{^  remote: /app/}) { "  remote: #{root}/" }
       File.write("#{gemfile}.lock", lock)
-      yield({ "BASE_GEMFILE" => File.join(root, ENV.fetch("VERIFY_BASE_GEMFILE", "Gemfile")),
-        "BUNDLE_GEMFILE" => gemfile, "BUNDLE_FROZEN" => "true", "RAILS_ENV" => "test" })
+      env = { "BASE_GEMFILE" => File.join(root, ENV.fetch("VERIFY_BASE_GEMFILE", "Gemfile")),
+        "BUNDLE_GEMFILE" => gemfile, "BUNDLE_FROZEN" => "false", "RAILS_ENV" => "test" }
+      # Task setup or a submission may change the Gemfile. Resolve only
+      # against gems in this image, then freeze that exact private lock.
+      out, err, status = Open3.capture3(env, "bundle", "lock", "--local", chdir: root)
+      raise "Local lock failed: #{(err + out)[0, 340]}" unless status.success?
+      yield env.merge("BUNDLE_FROZEN" => "true")
     end
   end
 

@@ -7,12 +7,20 @@ Dir.mktmpdir do |overlay|
   lock = "PATH\n  remote: /app/saas\nPATH\n  remote: /app/vendor/gems/queenbee\nPATH\n  remote: /usr/local/bundle/gems/foo\n"
   File.write("#{overlay}/Gemfile.lock", lock)
   File.write("#{overlay}/Gemfile", "# fixture")
-  TypeCheck.with_bundle("/tmp/project", overlay) do |vars|
+  # Isolate the filesystem contract from Bundler on the host. Docker tests
+  # exercise real local resolution for all twenty prepared applications.
+  fake = File.join(overlay, "bundle")
+  File.write(fake, %Q{#!/bin/sh\ntest "$*" = "lock --local" && test "$BUNDLE_FROZEN" = false\n})
+  File.chmod(0o755, fake)
+  saved = ENV["PATH"]
+  ENV["PATH"] = "#{overlay}:#{saved}"
+  TypeCheck.with_bundle(overlay, overlay) do |vars|
     gemfile = vars.fetch("BUNDLE_GEMFILE")
     raise unless File.read(gemfile) == "# fixture" && vars["BUNDLE_FROZEN"] == "true"
-    raise unless File.read("#{gemfile}.lock") == lock.gsub("/app/", "/tmp/project/")
+    raise unless File.read("#{gemfile}.lock") == lock.gsub("/app/", "#{overlay}/")
     raise if gemfile == "#{overlay}/Gemfile"
   end
+  ENV["PATH"] = saved
   raise unless File.read("#{overlay}/Gemfile.lock") == lock
 end
 puts "Scratch bundle relocates only application paths and keeps the verifier lock intact"
