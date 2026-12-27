@@ -41,7 +41,6 @@ class Dashboard
       @handoff = []
       @phase = case data[:action]
       when "reverify" then "Regrade saved patch"
-      when "critic_transport" then "Fresh attempt after critic delivery error"
       else "Preparing"
       end
       "#{trial} · #{@phase}"

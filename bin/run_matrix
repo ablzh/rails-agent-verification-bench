@@ -18,10 +18,10 @@ MODES = %w[mode1-baseline mode2-skills mode3-sorbet mode4-batch mode5-hooks mode
 
 
 options = {
-  bench: File.join(ROOT, "work/bench-ready"),
-  runs_dir: File.join(ROOT, "work/matrix-runs"),
-  schedule: File.join(ROOT, "work/schedule.json"),
-  csv_out: File.join(ROOT, "work/runs.csv"),
+  bench: File.join(ROOT, "work/high-02/bench-ready"),
+  runs_dir: File.join(ROOT, "work/high-02/matrix-runs"),
+  schedule: File.join(ROOT, "work/high-02/schedule.json"),
+  csv_out: File.join(ROOT, "work/high-02/runs.csv"),
   model: VERSIONS.fetch("runtime").fetch("model"),
   reps: Integer(VERSIONS.dig("runtime", "repetitions_per_cell") || 3),
   seed: Integer(VERSIONS.dig("runtime", "bootstrap_seed") || 295),
@@ -42,10 +42,10 @@ OptionParser.new do |o|
   o.on("--main", "explicitly enable execution of the main series") { options[:main] = true }
   o.on("--stop", "wait for the active run to finish safely") { options[:stop] = true }
   o.on("--no-dashboard", "print plain progress events") { options[:plain] = true }
-  o.on("--bench PATH", "lemans bench dir (default: work/bench-ready)") { |v| options[:bench] = File.expand_path(v) }
-  o.on("--runs-dir PATH", "root output dir for trials (default: work/matrix-runs)") { |v| options[:runs_dir] = File.expand_path(v) }
-  o.on("--schedule PATH", "schedule JSON file (default: work/schedule.json)") { |v| options[:schedule] = File.expand_path(v) }
-  o.on("--csv PATH", "output CSV path (default: work/runs.csv)") { |v| options[:csv_out] = File.expand_path(v) }
+  o.on("--bench PATH", "lemans bench dir (default: work/high-02/bench-ready)") { |v| options[:bench] = File.expand_path(v) }
+  o.on("--runs-dir PATH", "root output dir for trials (default: work/high-02/matrix-runs)") { |v| options[:runs_dir] = File.expand_path(v) }
+  o.on("--schedule PATH", "schedule JSON file (default: work/high-02/schedule.json)") { |v| options[:schedule] = File.expand_path(v) }
+  o.on("--csv PATH", "output CSV path (default: work/high-02/runs.csv)") { |v| options[:csv_out] = File.expand_path(v) }
   o.on("--model MODEL", "model slug (default: #{options[:model]})") { |v| options[:model] = v }
   o.on("--reps N", Integer, "repetitions per task x mode (default: #{options[:reps]})") { |v| options[:reps] = v }
   o.on("--seed N", Integer, "RNG seed for schedule shuffle (default: #{options[:seed]})") { |v| options[:seed] = v }
@@ -152,7 +152,7 @@ lock = File.open("#{path}.lock", "a")
 abort "Schedule already in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 schedule = load_or_build_schedule(path, **design)
 
-if CriticRecovery.registered?(schedule)
+if schedule.key?("inputs")
   require_relative "../lib/series"
   begin
     Series.bind!(schedule, path, Lemans::Config.load_file(options[:bench]), options[:runs_dir])

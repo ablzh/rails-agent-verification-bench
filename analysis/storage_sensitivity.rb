@@ -9,7 +9,7 @@ require_relative "storage_sensitivity/report"
 
 module StorageSensitivity
   ROOT = File.expand_path("..", __dir__)
-  WORK = File.join(ROOT, "work")
+  WORK = File.join(ROOT, "work/high-02")
 
   class Study
     # Match bin/analyze exactly. Changing the task order changes seeded resampling.
@@ -114,14 +114,14 @@ module StorageSensitivity
   def self.main(execute:)
     manifest = Results.read("#{ROOT}/docs/protocol-v1.0.json")
     schedule = "#{WORK}/schedule.json"
-    expected = manifest.fetch("private_artifact_sha256").fetch("work/schedule.json")
+    expected = manifest.fetch("private_artifact_sha256").fetch("work/high-02/schedule.json")
     raise "Different frozen schedule" unless digest(schedule) == expected
     plan = Results.read(schedule)
     config = Lemans::Config.load_file("#{WORK}/bench-ready")
     raise "Wrong or changed v1.0 inputs" unless !plan["pilot"] && plan["model"] == Series::MODEL &&
       plan["model"] == manifest.fetch("model") &&
       plan.fetch("cells").size == 360 && plan.dig("inputs", "series") == manifest.fetch("series") &&
-      CriticRecovery.matching_inputs?(plan, Series.inputs(config, plan))
+      plan.fetch("inputs") == Series.inputs(config, plan)
     tasks = config.tasks.to_h { |task| [task.name, task] }
     preflight = lambda do |name|
       image = tasks.fetch(name).environment_image.name
@@ -146,7 +146,7 @@ if $PROGRAM_NAME == __FILE__
   begin
     counts = StorageSensitivity.main(execute: execute)
     puts "Storage cursor selection #{JSON.generate(counts)}"
-    puts "Private report saved under work/storage-sensitivity-v1/" if execute
+    puts "Private report saved under work/high-02/storage-sensitivity-v1/" if execute
   rescue StandardError => e
     abort "Storage sensitivity analysis stopped: #{e.message.lines.first.to_s.strip[0, 180]}"
   end

@@ -5,7 +5,7 @@ require "bundler/setup"
 require_relative "../lib/replay"
 
 STDOUT.sync = true
-config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 browser = config.tasks.select { |task| task.dir.join("verification_test.rb").read.include?("application_system_test_case") }
 raise "Expected four browser tasks" unless browser.size == 4
 clock = browser.find { |t| t.name == "ft-local-time-human-clock" }

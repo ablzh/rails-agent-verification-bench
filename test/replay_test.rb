@@ -4,7 +4,7 @@ require "bundler/setup"
 require_relative "../lib/replay"
 
 STDOUT.sync = true
-config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 tasks = config.tasks.to_h { |t| [t.name, t] }
 task = tasks.fetch("ft-account-id-rollout")
 legacy = Replay.grade(task, task.dir.join("solution.patch").binread, legacy: true)

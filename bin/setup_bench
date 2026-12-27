@@ -13,8 +13,8 @@ require "yaml"
 root = File.expand_path("..", __dir__)
 version = YAML.safe_load_file(File.join(root, "versions.yml"))
 source = File.expand_path("../ai-evals", root)
-dest = File.join(root, "work/bench-ready")
-images = { "fizzy" => "fizzy-stage2-base:v2", "fizzy_billing" => "fizzy-stage2-billing:v2" }
+dest = File.join(root, "work/high-02/bench-ready")
+images = { "fizzy" => "fizzy-high-02-base:v1", "fizzy_billing" => "fizzy-high-02-billing:v1" }
 OptionParser.new do |o|
   o.on("--out PATH") { |v| dest = File.expand_path(v) }
   o.on("--ai-evals PATH") { |v| source = File.expand_path(v) }

@@ -33,7 +33,7 @@ end
 if $PROGRAM_NAME == __FILE__
   abort "Usage: bundle exec ruby repro/bench.rb [bench directory]" if ARGV.size > 1
   Repro.check!
-  digest = Repro.bench_digest(ARGV.fetch(0, "work/bench-ready"))
+  digest = Repro.bench_digest(ARGV.fetch(0, "work/high-02/bench-ready"))
   abort "Prepared inputs differ from v1: #{digest}" unless digest == Repro::BENCH_SHA256
   puts "Prepared tasks, verifier, settings and findings match v1 (#{digest})"
 end

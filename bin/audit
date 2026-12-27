@@ -6,7 +6,7 @@ require "optparse"
 require_relative "../lib/audit"
 
 STDOUT.sync = true
-bench = "work/bench-ready"
+bench = "work/high-02/bench-ready"
 docker = true
 OptionParser.new do |o|
   o.banner = "Usage: ruby bin/audit [--bench DIR] [--no-docker] trial_or_runs_dir"

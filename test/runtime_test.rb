@@ -6,7 +6,7 @@ ENV["LEMANS_ANTIGRAVITY_AUTH_FILE"] = File.expand_path(__FILE__) # credential-fr
 require_relative "../lib/modes"
 
 STDOUT.sync = true
-config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 task = config.tasks.find { |t| t.name == "ft-card-reactions" }
 modes = ARGV.empty? ? (1..6).to_a : ARGV.map { |s| Integer(s) }
 

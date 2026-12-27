@@ -103,7 +103,7 @@ module Series
   def bind!(plan, path, config, dir)
     current = inputs(config, plan)
     if plan.key?("inputs")
-      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless CriticRecovery.matching_inputs?(plan, current)
+      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless plan.fetch("inputs") == current
     else
       raise RunControl::Failure, "Existing runs are not bound to this schedule" if File.directory?(dir) && !Dir.empty?(dir)
       plan["inputs"] = current
@@ -134,7 +134,6 @@ module Series
     def initialize(options, plan)
       @root, @csv, @limit = options.values_at(:runs_dir, :csv_out, :max_quota_retries)
       @plan = plan
-      CriticRecovery.verify!(plan, @root, options[:schedule])
       @rows, @attempts, @last = {}, {}, {}
       @stats = { total: plan.fetch("total"), modes: Array.new(6, 0),
                  seconds: 0, retries: 0, interruptions: 0, errors: 0 }
@@ -150,7 +149,7 @@ module Series
 
     def pending(only_rep = nil)
       cells = @plan.fetch("cells").reject { |cell| next_attempt(cell).first == :done }
-      if only_rep && CriticRecovery.registered?(@plan) && cells.first && cells.first["rep"] != only_rep
+      if only_rep && cells.first && cells.first["rep"] != only_rep
         raise RunControl::Failure, "Resume the registered schedule in order without --rep."
       end
       cells.select! { |c| c["rep"] == only_rep } if only_rep
@@ -158,7 +157,6 @@ module Series
     end
 
     def action(cell, result, count)
-      return :critic_transport if count <= @limit && CriticRecovery.retry?(@plan, cell, result, count)
       Series.action(result, count, @limit)
     end
 
@@ -285,8 +283,7 @@ module Series
       return unless op == :reverify || preflight
       return if control.stopping?
       current = inputs(config, plan)
-      raise RunControl::Failure, "Series inputs changed while waiting" unless CriticRecovery.matching_inputs?(plan, current)
-      CriticRecovery.verify!(plan, options[:runs_dir], options[:schedule]) if op == :critic_transport
+      raise RunControl::Failure, "Series inputs changed while waiting" unless plan.fetch("inputs") == current
       path = File.join(base, format("attempt-%03d", number))
       reserved = control.reserve do
         FileUtils.mkdir_p(base)

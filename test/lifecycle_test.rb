@@ -29,7 +29,7 @@ class LifecycleProbe < VerificationModes::Mode1Agent
   end
 end
 Lemans::Agents.register(LifecycleProbe::NAME, LifecycleProbe)
-config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 config.load_options(agent: LifecycleProbe::NAME, model: "none", concurrency: 1)
 task = config.tasks.find { |t| t.name == "ft-card-reactions" }
 Dir.mktmpdir do |dir|

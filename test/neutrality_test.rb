@@ -6,7 +6,7 @@ require_relative "../lib/replay"
 require_relative "../lib/provider"
 
 STDOUT.sync = true
-config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/bench-ready"))
+config = Lemans::Config.load_file(ENV.fetch("BENCH", "work/high-02/bench-ready"))
 expected = Replay::CHECKERS + ["sorbet"]
 failures = []
 config.tasks.each do |task|

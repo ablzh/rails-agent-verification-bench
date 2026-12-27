@@ -6,7 +6,7 @@ require_relative "../lib/sandbox"
 require "digest"
 
 STDOUT.sync = true
-path = ENV.fetch("BENCH", "work/bench-ready")
+path = ENV.fetch("BENCH", "work/high-02/bench-ready")
 out = ARGV.fetch(0)
 abort "Use a new calibration directory" if File.exist?(out)
 FileUtils.mkdir_p(out)
