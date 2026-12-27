@@ -137,7 +137,7 @@ module ProcessMetrics
       next if name == "all"
       planned = hooks.select { |e| e["event"] == "hook_planned" && e["selected"].include?(name) }
       measured = reports.flat_map { |e| e["checkers"] }.select { |c| c["checker"] == name }
-      results["#{name}_available"] = (name == "sorbet" ? number == 3 : [4, 5].include?(number)) if number
+      results["#{name}_available"] = number && (name == "sorbet" ? number == 3 : [4, 5].include?(number))
       results["#{name}_planned"] = planned.size
       results["#{name}_started"] = hooks.count { |e| e["event"] == "hook_started" && e["checker"] == name }
       results["#{name}_deferred"] = hooks.count { |e| e["event"] == "hook_planned" && Array(e["deferred"]).include?(name) }

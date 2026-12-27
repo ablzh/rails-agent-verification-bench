@@ -315,10 +315,11 @@ end
 
 def render_diagnostics(data, n)
   return unless data.headers.include?("first_sorbet_state")
+  data = data.reject { |row| row["status"].to_s.strip.downcase == "interrupted" }
   puts "## Diagnostic observations", ""
-  puts "The unit is a scheduled submission. Rates use measured states. Counts of missing states include suppression risks and lost coverage. Transitions use comparable pairs.", ""
-  puts "| Mode | Tool | Clean at first | Clean at final | Pairs | Warnings to clean | Clean to warnings | Missing first / final |"
-  puts "|---|---|---|---|---|---|---|---|"
+  puts "The unit is a scheduled submission. Clean fractions and warning totals use measured states. Counts of missing states include suppression risks and lost coverage. Transitions use comparable pairs.", ""
+  puts "| Mode | Tool | Clean at first | Clean at final | First warnings | Final warnings | Pairs | Warnings to clean | Clean to warnings | Missing first / final |"
+  puts "|" + "---|" * 10
   notes = []
   (3..5).each do |mode|
     rows = data.select { |r| r["mode_number"].to_i == mode }
@@ -328,9 +329,16 @@ def render_diagnostics(data, n)
       known = %w[clean warnings]
       pairs = states.select { |pair| (pair - known).empty? }
       missed = []
+      warnings = []
       rates = %w[first final].each_with_index.map do |phase, i|
         observed = states.map { |pair| pair[i] }.select { |v| known.include?(v) }
         missed << n - observed.size
+        counts = rows.filter_map do |r|
+          next unless known.include?(r["#{phase}_#{name}_state"])
+          value = r["#{phase}_#{name}_count"]
+          Integer(value) if value
+        end
+        warnings << (counts.any? && counts.size == observed.size ? counts.sum : "—")
         reasons = rows.filter_map do |r|
           state = r["#{phase}_#{name}_state"]
           next if known.include?(state)
@@ -340,7 +348,7 @@ def render_diagnostics(data, n)
         notes << "#{MODES[mode]} / #{name} / #{phase} — " + reasons.tally.map { |r, k| "#{r} (#{k})" }.join(", ") unless reasons.empty?
         observed.empty? ? "—" : "#{observed.count("clean")}/#{observed.size}"
       end
-      puts "| #{MODES[mode]} | #{name} | #{rates.join(" | ")} | #{pairs.size} | #{pairs.count(%w[warnings clean])} | #{pairs.count(%w[clean warnings])} | #{missed.join(" / ")} |"
+      puts "| #{MODES[mode]} | #{name} | #{rates.join(" | ")} | #{warnings.join(" | ")} | #{pairs.size} | #{pairs.count(%w[warnings clean])} | #{pairs.count(%w[clean warnings])} | #{missed.join(" / ")} |"
     end
   end
   puts "", "### Missing diagnostic observations", "", notes.map { |note| "- #{note}" } if notes.any?

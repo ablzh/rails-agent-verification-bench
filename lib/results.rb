@@ -195,7 +195,10 @@ module Results
     FileUtils.mkdir_p(File.dirname(file))
     CSV.open("#{file}.tmp", "w") do |csv|
       csv << rows.first.keys
-      rows.each { |r| csv << r.values }
+      rows.each do |row|
+        raise "Inconsistent export fields" unless row.keys == rows.first.keys
+        csv << row.values
+      end
     end
     File.rename("#{file}.tmp", file)
     export_attempts(root, file, plan, attempts) if plan["inputs"]

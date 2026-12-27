@@ -20,3 +20,24 @@ data.delete(["t19", 5, 1])
 extra = analyze_cells(data, draws: 100).fetch(:hooks_minus_batch)
 raise unless extra[:missing_bounds] == [2.fdiv(60), 4.fdiv(60)]
 puts "Five primary contrasts and separate paired Hooks minus Batch +5 pp including missing bounds passed"
+
+require "stringio"
+table = CSV.parse(<<~DATA, headers: true)
+  mode_number,status,first_sorbet_state,final_sorbet_state,first_sorbet_count,final_sorbet_count
+  3,terminal,warnings,clean,11,0
+  3,terminal,clean,suppression_risk,0,0
+  3,terminal,warnings,unknown,1,
+  3,interrupted,warnings,warnings,100,100
+DATA
+original = $stdout
+begin
+  $stdout = StringIO.new
+  render_diagnostics(table, 4)
+  output = $stdout.string
+ensure
+  $stdout = original
+end
+line = output.lines.find { |s| s.start_with?("| Type Checks | sorbet |") }
+raise line unless line.include?("1/3 | 1/1 | 12 | 0 | 1 | 1 | 0 | 1 / 3")
+raise unless output.include?("absent_cell (1)") && output.include?("suppression_risk (1)")
+puts "Warning totals use measured states only and exclude interrupted attempts"
