@@ -10,6 +10,8 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 The [v1.0 protocol](docs/protocol-v1.0.md) and [validation record](docs/validation-high-02.md) describe a fresh 360-cell series under `work/high-02/`. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
+The [High 02 quota addendum](docs/protocol-v1.0-high-02-addendum-01.md) records a CLI rejection during trial 16. The first 15 grades and all 16 initial attempts stay in the archive. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) pins the continuation to the original schedule and identifies the corrected runner.
+
 Seven grades and one interrupted attempt from the preliminary run informed the redesign. They stay in the archive and never enter the new sample. The [historical transport addendum](docs/protocol-v1.0-addendum-02.md) applies only to that preliminary series. Preserve its files and tags.
 
 | Release | Question | Evidence |
@@ -50,23 +52,25 @@ Use Git, curl, tar, a C toolchain, host Ruby **4.0.10** and Bundler **4.0.20**. 
 ```sh
 git clone https://github.com/ablzh/rails-agent-verification-bench.git
 cd rails-agent-verification-bench
-git switch --detach protocol-v1.0-high-02
+git switch --detach "$(git log -1 --format=%H -- docs/protocol-v1.0-high-02-addendum-01.sha256)"
 ruby -v
 bundle -v
 ruby repro/check.rb
 ```
 
-The commands above assume the annotated tag is available on the remote. Until publication, use `git clone --no-local /path/to/registered/rails-agent-verification-bench` in an empty directory, then follow the same checkout steps. The previous tags `protocol-v1.0` and `protocol-v1.0-addendum-02` preserve the earlier designs. Use the code at each historical tag to verify its own records.
+The checkout above selects the commit recording the High 02 quota addendum. Use a full clone with tags. The [source check](repro/check.rb) verifies the original tagged protocol, the amended runner revision and the complete addendum file list. It rejects missing or extra measured inputs.
 
-Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
+Compare the commit, tag object and checksum list digests with the published record.
 
 ```sh
+git rev-parse HEAD
 git rev-parse protocol-v1.0-high-02
 shasum -a 256 docs/protocol-v1.0-high-02.sha256
-shasum -a 256 -c docs/protocol-v1.0-high-02.sha256
+shasum -a 256 docs/protocol-v1.0-high-02-addendum-01.sha256
+shasum -a 256 -c docs/protocol-v1.0-high-02-addendum-01.sha256
 ```
 
-Each list covers its own checkout. Verify the original list `docs/protocol-v1.0.sha256` in a separate checkout of `protocol-v1.0`.
+Each list covers its own checkout. Verify the original High 02 list and pilot at `protocol-v1.0-high-02` in a separate checkout. The previous tags `protocol-v1.0` and `protocol-v1.0-addendum-02` preserve the preliminary study. Independent replications start with the corrected runner and their own schedule.
 
 ### 2. Install the locked bundle and run offline tests
 
@@ -208,7 +212,7 @@ The reviewer receives the ticket in a fresh conversation. Only standalone `APPRO
 
 ### Before the first main result
 
-The [registration](docs/protocol-v1.0.json) records the prepared study's series ID, predicted schedule checksum, rubric and selection hashes. A preview uses a temporary directory and reads no outcomes. It never creates the live schedule. Run the following offline comparison from the registered checkout.
+The [registration](docs/protocol-v1.0.json) records the prepared study's series ID, predicted schedule checksum, rubric and selection hashes. The comparison reconstructs the original design and verifies the amended execution separately. It uses a temporary directory, reads no outcomes and never creates the live schedule. Run the following offline comparison from the addendum checkout.
 
 ```sh
 bundle exec ruby repro/bench.rb
@@ -218,6 +222,8 @@ bundle exec ruby repro/registration.rb
 The first live invocation creates and binds `work/high-02/schedule.json`. Do not point a new study at the previous `work/schedule.json` or `work/matrix-runs`. Do not run `--dry-run` on the live path for a preview. It can write a file and query quota. Independent rebuilds retain unique image IDs and series identities. Compare their normalized inputs with `repro/bench.rb`, then make a separate registration before collecting any new main data.
 
 ### Run, stop and resume
+
+For the registered High 02 continuation use the same command and original files. The runner checks the addendum and archived attempts before requesting quota. The next eligible attempt for cell 16 is `attempt-002`. It first waits through the regular retry delay, then checks both windows. Keep the original schedule, reservations, receipts, logs and patches in place. The `series` column identifies the schedule and `execution_series` identifies the runner for each selected trial and attempt.
 
 In an open terminal at the registered repository root run the following command only when ready to start collecting data.
 

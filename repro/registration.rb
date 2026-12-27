@@ -33,9 +33,22 @@ module Repro
   def registration(bench)
     plan = design
     selected = controls(plan)
+    original = Results.read("#{ROOT}/docs/protocol-v1.0.json")
+    amendment = QuotaContinuation.registration
     Dir.mktmpdir("verification-binding") do |dir|
       schedule = "#{dir}/schedule.json"
       Series.bind!(plan, schedule, Lemans::Config.load_file(bench), "#{dir}/runs")
+      current = plan.fetch("inputs")
+      # Reconstruct the original schedule only in memory. Check the current
+      # execution separately using the same comparison as the live runner.
+      old = current.except("series").merge("code" => original.fetch("measurement_sha256"))
+      old["series"] = Digest::SHA256.hexdigest(JSON.generate([plan.except("inputs"), old]))
+      plan["inputs"] = old
+      raise "Unregistered continuation" unless QuotaContinuation.registered?(plan) &&
+        QuotaContinuation.matching_inputs?(plan, current) &&
+        current.fetch("code") == old.fetch("code").merge(amendment.fetch("measurement_changes_sha256"))
+      schedule_sha = Digest::SHA256.hexdigest(JSON.pretty_generate(plan))
+      raise "Changed original schedule" unless schedule_sha == amendment.fetch("schedule_sha256")
       plan.fetch("inputs").slice("series", "profile").merge(
         "model" => plan.fetch("model"), "seed" => plan.fetch("seed"), "scheduled_cells" => plan.fetch("total"),
         "agy_cli" => plan.dig("inputs", "agy"), "controls" => selected.size,
@@ -43,7 +56,7 @@ module Repro
         "cell_order_sha256" => Digest::SHA256.hexdigest(JSON.generate(plan.fetch("cells"))),
         "rubric_sha256" => Digest::SHA256.hexdigest(BlindReview::RUBRIC),
         "private_artifact_sha256" => {
-          "work/high-02/schedule.json" => Digest::SHA256.file(schedule).hexdigest,
+          "work/high-02/schedule.json" => schedule_sha,
           "work/controls.json" => Digest::SHA256.hexdigest(JSON.generate(selected))
         })
     end
@@ -59,4 +72,5 @@ if $PROGRAM_NAME == __FILE__
   different = actual.keys.reject { |k| actual[k] == manifest[k] }
   abort "Different registered inputs: #{different.join(', ')}" unless different.empty?
   puts "Registered series #{actual.fetch('series')} matches. Temporary design only (360 cells, 60 controls, 24 nested)."
+  puts "Continuation #{QuotaContinuation.registration.fetch('continuation_series')} matches."
 end

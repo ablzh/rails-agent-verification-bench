@@ -7,7 +7,6 @@ module Repro
   # Derived from the prepared v1 bench. Only a single digest leaves work/.
   # Series.inputs first validates each baseline against its own image and task.
   # This comparison never binds a schedule or writes to either environment.
-  BENCH_SHA256 = "fa1017733efa36d970dba8adf257ecd05ffb2dd17fe5072786e97dd78ce3c018"
   module_function
 
   def findings(baseline)
@@ -34,6 +33,6 @@ if $PROGRAM_NAME == __FILE__
   abort "Usage: bundle exec ruby repro/bench.rb [bench directory]" if ARGV.size > 1
   Repro.check!
   digest = Repro.bench_digest(ARGV.fetch(0, "work/high-02/bench-ready"))
-  abort "Prepared inputs differ from v1: #{digest}" unless digest == Repro::BENCH_SHA256
+  abort "Prepared inputs differ from the addendum: #{digest}" unless digest == QuotaContinuation.registration.fetch("normalized_bench_sha256")
   puts "Prepared tasks, verifier, settings and findings match v1 (#{digest})"
 end

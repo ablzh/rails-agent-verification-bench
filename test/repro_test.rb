@@ -20,7 +20,8 @@ raise "Stale registration" unless manifest.fetch("tag") == Repro::TAG &&
   manifest.fetch("status") == "registered" && manifest.dig("pilot", "verified_cells") == 6 &&
   manifest.dig("pilot", "included_in_main") == false &&
   manifest.fetch("runtime") == runtime && manifest.fetch("checkers") == versions.fetch("checkers") &&
-  manifest.fetch("normalized_bench_sha256") == Repro::BENCH_SHA256 &&
+  manifest.fetch("normalized_bench_sha256") == "fa1017733efa36d970dba8adf257ecd05ffb2dd17fe5072786e97dd78ce3c018" &&
+  QuotaContinuation.registration.fetch("normalized_bench_sha256").match?(/\A[a-f0-9]{64}\z/) &&
   manifest.fetch("agy_cli") == runtime.fetch("agy_cli")
 raise "Wrong trial design" unless manifest.fetch("scheduled_cells") == 360 &&
   manifest.fetch("completed_cells_at_freeze").zero? && manifest.fetch("shared_budget_minutes") == 90 &&

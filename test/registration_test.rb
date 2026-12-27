@@ -4,8 +4,18 @@ require_relative "../repro/registration"
 
 registration = JSON.parse(File.read("#{Repro::ROOT}/docs/protocol-v1.0.json"))
 runtime = Series::VERSIONS.fetch("runtime")
-raise "Source drift" unless registration["measurement_sha256"] == Series.files(Repro::ROOT,
+amendment = QuotaContinuation.registration
+changes = amendment.fetch("measurement_changes_sha256")
+raise "Unexpected measurement changes" unless changes.keys.sort ==
+  %w[lib/provider.rb lib/quota_continuation.rb lib/results.rb lib/series.rb lib/timeout_quota.rb]
+raise "Source drift" unless registration.fetch("measurement_sha256").merge(changes) == Series.files(Repro::ROOT,
   %w[bin/* lib/**/*.rb docker/* modes/**/* Gemfile Gemfile.lock versions.yml])
+raise "Wrong amendment" unless amendment.fetch("original_series") == registration.fetch("series") &&
+  amendment.fetch("schedule_sha256") == registration.dig("private_artifact_sha256", "work/high-02/schedule.json") &&
+  amendment.values_at("model", "agy_cli", "scheduled_cells", "shared_budget_minutes") ==
+    registration.values_at("model", "agy_cli", "scheduled_cells", "shared_budget_minutes") &&
+  amendment.values_at("graded_at_amendment", "ungraded_attempts_at_amendment", "retry_from_attempt",
+    "retry_action", "max_retries_per_cell") == [15, 1, 1, "quota", 3]
 raise "Wrong execution contract" unless registration["runtime"] == runtime &&
   registration["agy_cli"] == "1.6.4" && registration["model"] == "gemini-helium-high" &&
   registration["shared_budget_minutes"] == 90 && registration["phase_reservations"] == false &&
@@ -33,6 +43,7 @@ raise "Changed prior exposure" unless registration.dig("previous_registration", 
   registration.dig("previous_registration", "graded") == 7 && registration.dig("previous_registration", "interrupted") == 1
 puts "Runtime, submission, routing, independent review and analysis contract verified"
 plan = Repro.design
+raise "Changed retry cell" unless plan.fetch("cells")[15].fetch("cell_id") == amendment.fetch("retry_cell")
 raise "Unexpected design" unless plan.fetch("cells").size == 360 && !plan.key?("inputs")
 raise "Unstable schedule" unless plan == Repro.design
 raise "Changed order" unless Digest::SHA256.hexdigest(JSON.generate(plan.fetch("cells"))) == registration.fetch("cell_order_sha256")
