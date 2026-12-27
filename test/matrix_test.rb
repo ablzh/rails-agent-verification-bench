@@ -239,10 +239,29 @@ interrupt("Retry delay", :stop, outcomes: ["quota"])
 interrupt("Retry delay", :int, outcomes: ["quota"])
 
 sandbox do
+  args = %w[--pilot ft-card-reactions --output pilot]
+  cli(*args, "--limit", "4")
+  read = -> { CSV.read("pilot/runs.csv", headers: true) }
+  first = read.call
+  raise unless first["scored"].count("true") == 4 && first[3]["mode_number"] == "3"
+  raise unless first[3].values_at("first_sorbet_untyped_usages", "final_sorbet_untyped_usages") == %w[0 1]
+  cli(*args)
+  final = read.call
+  raise unless first.headers == final.headers && first.first(4).map(&:fields) == final.first(4).map(&:fields)
+  raise unless final["scored"].count("true") == 6 && final["first_sorbet_untyped_usages"].compact == ["0"]
+  before = Dir["pilot/*.csv"].to_h { |file| [file, File.binread(file)] }
+  cli(*args, "--export-only")
+  raise unless records.count("solve") == 6 && records.count("quota") == 6 && records.count("grade") == 6
+  raise unless before.size == 2 && before.all? { |file, bytes| File.binread(file) == bytes }
+  puts "Synthetic pilot resumed after Sorbet, retained four rows and reproduced both exports"
+end
+
+sandbox do
   text = cli("--main")
   raise text[-200..] unless text.include?("360/360") && text.include?("COMPLETED")
   raise unless rows["scored"].count("true") == 360 && text.include?("360/360 graded") && !text.include?("Audit pending")
   raise unless attempts.size == 360 && attempts["cell_id"].uniq.size == 360 && records.count("grade") == 360
+  raise unless rows["first_sorbet_untyped_usages"].compact == ["0"] * 60 && rows["final_sorbet_untyped_usages"].compact == ["1"] * 60
   cli("--main")
   raise unless records.count("quota") == 360 && records.count("solve") == 360
   puts "Synthetic completion, 360 unique cells and zero extra requests on resume passed"

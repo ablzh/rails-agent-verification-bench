@@ -49,9 +49,33 @@ Dir.mktmpdir do |tmp|
                outcome: { name: ungraded ? "verifier_error" : "completed", scored: !ungraded },
                phases: [{ name: "agent", duration: 100.0 * cell["mode_num"] }] }
     File.write("#{dir}/result.json", JSON.generate(result))
+    next unless cell["mode_num"] == 3 && cell["task"] == "ft-card-reactions" && !ungraded
+    FileUtils.mkdir_p("#{dir}/verify")
+    snapshots = { first: "draft", final: "submitted" }
+    File.write("#{dir}/phases.json", JSON.generate(snapshots))
+    File.open("#{dir}/verify/events.jsonl", "w") do |log|
+      snapshots.each do |stage, id|
+        actual = { "a.rb" => { untyped_usages: stage == :first ? 7 : 0 },
+                   "b.rb" => { untyped_usages: stage == :first ? 4 : 0 } }
+        if cell["rep"] == 3
+          stage == :first ? actual["b.rb"].clear : actual.delete("b.rb")
+        end
+        coverage = { applicable: 2, actual: actual }
+        log.puts JSON.generate(snapshot_id: id, checkers: [{ checker: "sorbet", coverage: }])
+      end
+    end
   end
   cli(*args, "--export-only")
   rows = CSV.read(csv, headers: true)
+  metrics = %w[first_sorbet_untyped_usages final_sorbet_untyped_usages]
+  raise "Missing or duplicate Sorbet columns" unless metrics.all? { |key| rows.headers.count(key) == 1 }
+  rows.each do |row|
+    complete = row["task_id"] == "ft-card-reactions" && row["mode_number"] == "3" && row["run_index"] == "2"
+    raise "Wrong untyped usage totals" unless row.values_at(*metrics) == (complete ? %w[11 0] : [nil, nil])
+  end
+  first_export = File.binread(csv)
+  cli(*args, "--export-only")
+  raise "Export was not stable" unless first_export == File.binread(csv)
   raise "missing cells disappeared" unless rows.size == 360 && rows.count { |r| r["solved"].to_s.empty? } == 19
   raise "partial credit lost" unless rows.count { |r| r["solved"] == "1" && r["reward"] == "0.7" } == 17
   text = cli("bin/analyze", csv, "--draws", "100")

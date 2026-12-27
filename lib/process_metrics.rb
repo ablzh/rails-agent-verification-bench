@@ -158,7 +158,11 @@ module ProcessMetrics
         results["#{stage}_sorbet_#{name}"] = scope[name]
       end
       values = scope.fetch("actual", {}).values.map { |f| f&.fetch("untyped_usages", nil) }
-      results["#{stage}_sorbet_untyped_usages"] = values.sum if values.any? && values.all?(Numeric)
+      # All modes share the same CSV header, including pending cells.
+      # A partial file table has no total. A measured zero stays numeric.
+      results["#{stage}_sorbet_untyped_usages"] = if !values.empty? && values.size == scope["applicable"] && values.all?(Numeric)
+        values.sum
+      end
     end
     results
   end

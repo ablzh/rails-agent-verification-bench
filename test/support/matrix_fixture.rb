@@ -105,6 +105,14 @@ class Lemans::Trial
       save("agent.log", "private")
       save("mode_meta.json", { models: [MODEL], cli_version: "1.6.4", task: task.name,
         mode_number: n, mode_name: agent_name, tampered_files: [] })
+      if n == 3
+        save("phases.json", { first: "a", final: "b" })
+        reports = %w[a b].map.with_index do |id, i|
+          coverage = { applicable: 1, actual: { "app/model.rb" => { untyped_usages: i } } }
+          JSON.generate(snapshot_id: id, checkers: [{ checker: "sorbet", coverage: }])
+        end
+        save("verify/events.jsonl", reports.join("\n") + "\n")
+      end
       usage = Lemans::Result::Usage.new(100, 30, 20, 3, nil, 0)
       if n == 6
         save("critic_initial.patch", kind == "incomplete_review" ? "private patch #{result.id}" : "initial")
