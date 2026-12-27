@@ -87,12 +87,19 @@ module ProcessMetrics
     receipts.each do |row|
       row.fetch("receipts").each do |receipt|
         at = timestamp(receipt["at"])
-        receipt["before_first"] = at < first if first && at && first != at
+        # A recorded transcript prefix is stronger evidence than timestamps
+        # rounded to seconds, particularly around the first handoff.
+        prefixes = phases.dig("initial", "transcripts")
+        if prefixes && receipt["index"]
+          receipt["before_first"] = receipt["index"] < prefixes.dig(receipt["session"], 0).to_i
+        elsif first && at && first.floor != at.floor
+          receipt["before_first"] = at < first
+        end
         next unless at
         edit = hooks.find do |hook|
           next unless hook["event"] == "hook_planned" && hook["paths"]&.any?
           time = timestamp(hook["started_at"])
-          time && time > at
+          time && time.floor > at.floor
         end
         receipt["later_edit"] = edit.slice("author", "paths", "started_at") if edit
       end
@@ -112,12 +119,15 @@ module ProcessMetrics
       hook_wait_s: union_duration(reports), hook_tool_s: reports.sum { |r| r["checkers"].sum { |c| c["duration_s"].to_f } }.round(3),
       hook_skips: hooks.count { |e| e["event"] == "diagnostic_skipped" },
       blocked_writes: meta["blocked_writes"], diagnostic_receipts: valid.size,
+      receipts_without_later_turn: valid.count { |r| r["receipts"].all? { |m| m["later_model_turn"] == false } },
+      other_diagnostic_observations: delivery.sum { |r| Array(r["other_observations"]).size },
       receipts_before_first: valid.count { |r| r["receipts"].any? { |m| m["before_first"] } },
       receipt_time_unknown: valid.count { |r| r["receipts"].none? { |m| m.key?("before_first") } },
       known_thinking_tokens: meta["known_thinking_tokens"], missing_thinking_sessions: meta["missing_thinking_sessions"],
       skill_guides_installed: meta["installed_skills"]&.size, visible_first_exit: audit.dig("first_visible", "visible_exit"),
       native_checks_before_submission: Array(meta["native_checks"]).size
     }
+    number = meta["mode_number"]
     (TOOLS + ["all"]).each do |name|
       %w[first final].each do |stage|
         %w[state count reason].each do |metric|
@@ -127,6 +137,7 @@ module ProcessMetrics
       next if name == "all"
       planned = hooks.select { |e| e["event"] == "hook_planned" && e["selected"].include?(name) }
       measured = reports.flat_map { |e| e["checkers"] }.select { |c| c["checker"] == name }
+      results["#{name}_available"] = (name == "sorbet" ? number == 3 : [4, 5].include?(number)) if number
       results["#{name}_planned"] = planned.size
       results["#{name}_started"] = hooks.count { |e| e["event"] == "hook_started" && e["checker"] == name }
       results["#{name}_deferred"] = hooks.count { |e| e["event"] == "hook_planned" && Array(e["deferred"]).include?(name) }
@@ -134,7 +145,11 @@ module ProcessMetrics
       results["#{name}_errors"] = measured.count { |r| r["error"] }
       results["#{name}_missed"] = hooks.count { |e| e["event"] == "hook_missed" && e["selected"].include?(name) } +
         (planned.map { |e| e["diag_id"] } - reports.map { |e| e["diag_id"] }).size
-      results["#{name}_received"] = valid.count { |row| row["checker"] == name }
+      items = delivery.select { |row| row["checker"] == name }
+      results["#{name}_sent"] = items.count { |row| Array(row["intended"]).any? }
+      results["#{name}_received"] = items.count { |row| row["receipts"].any? }
+      results["#{name}_early_received"] = items.count { |row| row["receipts"].any? { |m| m["before_first"] } }
+      results["#{name}_later_edit_observed"] = items.count { |row| row["receipts"].any? { |m| m["later_edit"] } }
     end
     %w[first final].each do |stage|
       event = verify.find { |r| r["snapshot_id"] == phases[stage] }

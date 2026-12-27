@@ -55,6 +55,7 @@ module HookChecks
 
   def run(payload, reconcile: false, closing: false)
     started = clock
+    started_at = Time.now.utc.iso8601(6)
     deadline = started + (LIVE ? 48 : Integer(ENV.fetch("HOOK_CMD_TIMEOUT", "48")))
     base = root(payload)
     return unless File.directory?("#{base}/.git")
@@ -108,7 +109,7 @@ module HookChecks
       fields = ctx.merge("author" => owner, "paths" => paths, "version" => version, "database" => state,
         "concurrent_edits" => !!conflict, "diag_id" => id, "snapshot_id" => id, "phase" => "hook", "reconciled" => reconcile,
         "selected" => selected, "deferred" => postponed ? ["database_consistency"] : [],
-        "started_at" => Time.now.utc.iso8601(6))
+        "started_at" => started_at)
       if closing
         emit("hook_missed", fields, reason: "handoff")
         return

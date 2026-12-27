@@ -27,6 +27,8 @@ sent = [{ "event" => "diagnostic_sent", "diag_id" => "verify-01", "recipient" =>
 history << source.call("SYSTEM_MESSAGE", full)
 raise if Delivery.trace(raw, [report]).any? { |f| f["receipts"].any? }
 matches = Delivery.trace(raw, [report], hooks: sent)
+raise unless matches.first["intended"] == ["child"] && matches.first["other_observations"].map { |r| r["session"] } == ["root"]
+raise unless matches.first["receipts"].first["later_model_turn"] == false
 raise unless matches.size == 11 && matches.all? { |row| row["receipts"].map { |r| r["session"] } == ["child"] }
 report["phase"] = "first"
 history.replace([source.call("USER_INPUT", full), source.call("PLANNER_RESPONSE", full)])

@@ -25,7 +25,9 @@ module Delivery
 
   def messages(raw, revision_start)
     sessions(raw).flat_map do |session, record|
-      record.fetch("transcript").each_with_index.filter_map do |e, i|
+      transcript = record.fetch("transcript")
+      last_response = transcript.rindex { |e| e["type"] == "PLANNER_RESPONSE" }
+      transcript.each_with_index.filter_map do |e, i|
         type = e["type"]
         if type == "USER_INPUT"
           next unless session == raw["conversation_id"] && revision_start && i >= revision_start
@@ -36,7 +38,8 @@ module Delivery
         end
         next unless text.include?("[")
         { "session" => session, "channel" => type, "index" => i, "step" => e["step_index"],
-          "at" => e["created_at"], "lines" => text.gsub("\r\n", "\n").lines(chomp: true) }
+          "at" => e["created_at"], "later_model_turn" => !!(last_response && last_response > i),
+          "lines" => text.gsub("\r\n", "\n").lines(chomp: true) }
       end
     end
   end
@@ -52,16 +55,23 @@ module Delivery
     reports.flat_map do |report|
       phase = report.fetch("phase", "manual")
       Feedback.rows(report).map do |entry|
-        hits = index[entry.fetch("text")].select do |m|
+        seen = index[entry.fetch("text")]
+        intended = case phase
+        when "hook" then sent.fetch(entry["id"], []).map { |e| e["recipient"] }.compact.uniq
+        when "first" then revision_start ? [raw.fetch("conversation_id")] : []
+        else []
+        end
+        hits = seen.select do |m|
           case phase
           when "first" then m["channel"] == "USER_INPUT"
           when "final" then false
           when "hook"
-            m["channel"] != "USER_INPUT" && sent.fetch(entry["id"], []).any? { |e| e["recipient"] == m["session"] }
+            m["channel"] != "USER_INPUT" && intended.include?(m["session"])
           else m["channel"] != "USER_INPUT"
           end
         end
         entry.except("text").merge("phase" => phase, "author" => report["author"],
+          "intended" => intended, "other_observations" => (seen - hits).uniq { |hit| hit["session"] },
           "receipts" => hits.uniq { |hit| hit["session"] })
       end
     end

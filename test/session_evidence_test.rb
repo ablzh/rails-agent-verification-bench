@@ -92,3 +92,12 @@ rows = [{ "started_at" => 100, "timestamp" => 105 }, { "started_at" => 103, "tim
 raise unless ProcessMetrics.union_duration(rows) == 11
 raise if ProcessMetrics.union_duration(rows + [{}])
 puts "Overlapping check intervals counted once, missing time kept unknown"
+
+item = { "receipts" => [{ "session" => "root", "index" => 2, "channel" => "GENERIC", "at" => "2026-01-01T12:00:00Z" }] }
+first = { "first_at" => "2026-01-01T12:00:00.510Z" }
+ProcessMetrics.delivery_time([item], first, [])
+raise "Second-level timestamp claimed an ordering" if item["receipts"].first.key?("before_first")
+first["initial"] = { "transcripts" => { "root" => [2, "hash"] } }
+ProcessMetrics.delivery_time([item], first, [])
+raise "Late receipt credited to initial solver" unless item.dig("receipts", 0, "before_first") == false
+puts "Restored transcript boundary overrides rounded receipt timestamps"
