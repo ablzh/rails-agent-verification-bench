@@ -34,7 +34,7 @@ CheckEnvironment.offline(task) do |env|
     ["echo '<p>Example</p>' >app/views/fixture.html.erb", %w[brakeman]],
     ["echo 'class Extra; def foo(unused); 1; end; end' >test/fixture_test.rb", %w[rubocop_rails]],
     ["echo '# fixture' >config/initializers/probe.rb", %w[archspec brakeman database_consistency rubocop_rails]],
-    ["mkdir -p app/services; echo 'class Probe; end' >app/services/probe.rb; echo '# fixture' >app/services/other.rb", %w[archspec brakeman database_consistency rubocop_rails]]
+    ["mkdir -p app/services; echo 'class Probe; end' >app/services/probe.rb; echo 'class Other; end' >app/services/other.rb", %w[archspec brakeman database_consistency rubocop_rails]]
   ]
   cases.each_with_index do |(cmd, tools), i|
     report = apply.call(i, cmd)
