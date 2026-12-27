@@ -69,11 +69,21 @@ module SessionEvidence
     raw = Results.read("#{dir}/agent.result.json")
     limits = phases.fetch("budget_s")
     raise "Invalid deadline" unless limits == 5400 && phases.fetch("elapsed_s") >= 0
+    order = case mode
+    when 3..5 then %w[agent first_check revision final_check]
+    when 6 then %w[agent review_setup critic revision]
+    else ["agent"]
+    end
+    finish = 0
     sequence = phases.fetch("intervals").map do |row|
-      raise "Invalid interval" unless row.fetch("duration_s") >= 0 && row.fetch("start_s") >= 0
+      start = row.fetch("start_s")
+      # Rounded clock readings can overlap by one tenth of a millisecond.
+      raise "Invalid interval" unless row.fetch("duration_s") >= 0 && start >= 0 && start + 0.00011 >= finish
+      finish = start + row["duration_s"]
       row.fetch("phase")
     end
-    raise "Wrong initial phase" unless sequence.first == "agent" && sequence.uniq == sequence
+    raise "Invalid phase sequence" unless sequence.first == "agent" && sequence == (order & sequence) &&
+      finish <= phases["elapsed_s"] + 0.00011
     revised = !!phases["revision"]
     raise "Unexpected revision" unless (mode >= 3 || !revised) && raw.fetch("streams").size == (revised ? 2 : 1) &&
       sequence.include?("revision") == revised
@@ -111,7 +121,7 @@ module SessionEvidence
     end
     reports.each { |row| verify_snapshot!(dir, "verify", row) }
     hooks.select { |row| row["checkers"] }.each { |row| verify_snapshot!(dir, "hooks/snapshots", row) }
-    expected = Delivery.trace(raw, reports + hooks.select { |h| h["checkers"] }, revision_start: phases["revision_start"])
+    expected = Delivery.trace(raw, reports + hooks.select { |h| h["checkers"] }, revision_start: phases["revision_start"], hooks:)
     ProcessMetrics.delivery_time(expected, phases, hooks)
     raise "Delivery evidence mismatch" unless Results.read("#{dir}/delivery.json") == expected
     phases
@@ -124,6 +134,7 @@ module SessionEvidence
   end
 
   def verify_critic!(dir, phases, raw, model)
+    raise "Changed final patch" unless Digest::SHA256.file("#{dir}/final.patch").hexdigest == phases.fetch("final_sha256")
     review = Results.read("#{dir}/critic.json")
     status = review.fetch("status")
     path = "#{dir}/critic_initial.patch"
@@ -148,6 +159,9 @@ module SessionEvidence
       raise "Wrong timeout" unless reviewer["outcome"] == "agent_timeout"
       return
     end
+    prompts = reviewer.fetch("transcript").select { |row| row["type"] == "USER_INPUT" }
+    raise "Changed review prompt" unless prompts.one? &&
+      Digest::SHA256.hexdigest(Delivery.request(prompts.first.fetch("content"))) == review["prompt_sha256"]
     text = reviewer.fetch("streams").last.reverse.find { |e| e["event"] == "result" }&.dig("result", "response").to_s.strip
     raise "Invalid reviewer verdict" unless review["complete_prompt"] && !text.empty? && text == review["critique"] &&
       (text == "APPROVED" ? status == "completed_approved" && review["verdict"] == "approved" :

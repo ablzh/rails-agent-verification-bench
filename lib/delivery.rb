@@ -41,7 +41,8 @@ module Delivery
     end
   end
 
-  def trace(raw, reports, revision_start: nil)
+  def trace(raw, reports, revision_start: nil, hooks: [])
+    sent = hooks.select { |e| e["event"] == "diagnostic_sent" }.group_by { |e| e["diag_id"] }
     index = Hash.new { |h, k| h[k] = [] }
     messages(raw, revision_start).each do |message|
       message.fetch("lines").grep(/^\[[\w-]+\/\d+\] /).each do |line|
@@ -55,7 +56,8 @@ module Delivery
           case phase
           when "first" then m["channel"] == "USER_INPUT"
           when "final" then false
-          when "hook" then m["channel"] == "SYSTEM_MESSAGE"
+          when "hook"
+            m["channel"] != "USER_INPUT" && sent.fetch(entry["id"], []).any? { |e| e["recipient"] == m["session"] }
           else m["channel"] != "USER_INPUT"
           end
         end

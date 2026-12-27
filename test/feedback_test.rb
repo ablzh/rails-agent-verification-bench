@@ -21,6 +21,13 @@ raw["subagents"] = { "child" => { "transcript" => [source.call("GENERIC", full)]
 raise unless delivery.call.all? { |f| f["receipts"].map { |r| r["session"] }.sort == %w[child root] }
 history.replace([source.call("GENERIC", "[Verification verify-01]")])
 raise unless delivery.call.all? { |f| f["receipts"].map { |r| r["session"] } == ["child"] }
+report["phase"] = "hook"
+report["author"] = "other"
+sent = [{ "event" => "diagnostic_sent", "diag_id" => "verify-01", "recipient" => "child" }]
+history << source.call("SYSTEM_MESSAGE", full)
+raise if Delivery.trace(raw, [report]).any? { |f| f["receipts"].any? }
+matches = Delivery.trace(raw, [report], hooks: sent)
+raise unless matches.size == 11 && matches.all? { |row| row["receipts"].map { |r| r["session"] } == ["child"] }
 report["phase"] = "first"
 history.replace([source.call("USER_INPUT", full), source.call("PLANNER_RESPONSE", full)])
 raise if Delivery.trace(raw, [report], revision_start: 2).any? { |f| f["receipts"].any? }

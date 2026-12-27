@@ -22,6 +22,7 @@ class Submitted < InMemoryRunner
       issue = Thread.current[:check] == :dirty
       scan = { "checker" => "sorbet", "ok" => !issue, "findings" => issue ?
         [{ "path" => "a.rb", "line" => 9, "message" => "Unexpected String", "rule" => "7002" }] : [] }
+      scan.merge!("ok" => false, "error" => "incomplete") if Thread.current[:check] == :incomplete
       snapshot = { "phase" => phase, "snapshot_id" => "verify-#{phase}", "checkers" => [scan],
         "patch_sha256" => Digest::SHA256.hexdigest("diff --git a/file b/file"), "unchanged_during_check" => true }
       return Receipt.new(JSON.generate(snapshot), 2, 0)
@@ -37,7 +38,7 @@ end
 profile = Struct.new(:timeout, :step_limit, :exec_timeout, :max_output_tokens, :cost_limit).new(5400)
 task = Struct.new(:name, :environment, :instruction).new("ft-card-reactions", Struct.new(:workdir).new("/app"), "Synthetic ticket")
 (3..5).each do |mode|
-  %i[clean dirty timeout corrupt].each do |kind|
+  %i[clean dirty timeout corrupt incomplete].each do |kind|
     env = Submitted.new
     Thread.current[:check] = kind == :corrupt ? :dirty : kind
     Thread.current[:corrupt] = kind == :corrupt
@@ -54,6 +55,9 @@ task = Struct.new(:name, :environment, :instruction).new("ft-card-reactions", St
     when :dirty
       raise res.error.to_s unless !res.error? && env.calls.map(&:first) == %i[initial revision] &&
         phases["delivered"] && env.reports == %w[first final] && res.usage.steps == 2
+    when :incomplete
+      raise unless !res.error? && env.calls.size == 1 && phases["reason"] == "incomplete" &&
+        env.reports == %w[first final] && phases["final_status"] == "incomplete"
     when :timeout
       raise unless !res.error? && env.calls.size == 1 && phases["reason"] == "check_timeout"
     when :corrupt

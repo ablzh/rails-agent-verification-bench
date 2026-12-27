@@ -147,11 +147,19 @@ module VerificationModes
       final = @artifacts["final.patch"] = capture_working_diff(env, workdir)
       if response.error? || response.outcome.agent_timeout? || !env.remaining.positive? || !check
         @phases["final_status"] = "not_measured"
-      elsif !@phases["revision"] && patch == final && check["unchanged_during_check"]
+      elsif !@phases["revision"] && patch == final && check["unchanged_during_check"] &&
+          check["checkers"].none? { |c| c["error"] }
         @phases["final"] = @phases["first"]
         @phases["final_status"] = "same_submission"
       else
-        @phases["final_status"] = full_check(env, "final", final) ? "checked" : "not_measured"
+        measurement = full_check(env, "final", final)
+        @phases["final_status"] = if !measurement
+          "not_measured"
+        elsif measurement["checkers"].any? { |c| c["error"] }
+          "incomplete"
+        else
+          "checked"
+        end
       end
       response
     rescue DeadlineExpired

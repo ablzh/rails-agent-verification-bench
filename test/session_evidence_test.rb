@@ -54,6 +54,20 @@ Dir.mktmpdir do |dir|
   end
   verify = -> { SessionEvidence.verify_phases!(dir, 3, model) }
   verify.call
+  original = JSON.parse(File.read("#{dir}/phases.json"))
+  [%w[agent revision first_check final_check], %w[agent first_check revision final_check]].each_with_index do |order, i|
+    rows = original.fetch("intervals").zip(order).map { |item, name| item.merge("phase" => name) }
+    rows.last["start_s"] = 1 if i == 1
+    write.call("phases", original.merge("intervals" => rows))
+    rejected = begin
+      verify.call
+      false
+    rescue RuntimeError
+      true
+    end
+    raise "Reordered or overlapping phases accepted" unless rejected
+  end
+  write.call("phases", original)
   ["different id", "edited history", "truncated feedback", "lost patch"].each do |change|
     variant = Marshal.load(Marshal.dump(final))
     case change
