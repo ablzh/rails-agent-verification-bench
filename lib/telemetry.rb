@@ -38,6 +38,10 @@ module VerificationModes
         thinking = nil unless part
       end
 
+      if mode_number == 3
+        coverage = measure_sorbet_coverage(env)
+        artifacts["types.json"] = JSON.pretty_generate(coverage)
+      end
       artifacts["mode_meta.json"] = JSON.pretty_generate(
         mode_number: mode_number, mode_name: name, task: task.name, stratum: @stratum[:slug],
         cli_version: raw["version"], models: VerificationModes.models(raw), thinking_tokens: thinking,
@@ -45,7 +49,7 @@ module VerificationModes
         tampered_files: tampered, delivered_ids: delivered, verify_delivered_ids: verify_delivered, delivery_unconfirmed: unconfirmed.map { |f| f.values_at("id", "number") },
         blocked_writes: hooks.count { |e| e["event"] == "write_blocked" },
         hook_errors: hooks.select { |e| e.fetch("event").match?(/_error$|_timeout$/) },
-        edited_after_verify: edited, sorbet_coverage: (measure_sorbet_coverage(env) if mode_number == 3)
+        edited_after_verify: edited, sorbet_coverage: coverage&.except("user_rbi")
       )
     end
 
@@ -54,24 +58,8 @@ module VerificationModes
     end
 
     def measure_sorbet_coverage(env)
-      script = <<~'RUBY'
-        require "json"
-        require "open3"
-        base = File.read("/run/verification-base").strip
-        out, st = Open3.capture2("git", "ls-files", "-co", "--exclude-standard", "-z", "--", "*.rb")
-        abort unless st.success?
-        current = out.split("\0").uniq.select { |p| File.file?(p) && !File.symlink?(p) && !p.start_with?("sorbet/") }
-        changed, st = Open3.capture2("git", "diff", "--name-only", "-z", base, "--", "*.rb")
-        abort unless st.success?
-        untracked, st = Open3.capture2("git", "ls-files", "-o", "--exclude-standard", "-z", "--", "*.rb")
-        abort unless st.success?
-        files = current & (changed.split("\0") + untracked.split("\0"))
-        exclusions = File.readlines("sorbet/config", chomp: true).grep(/^--ignore=/).map { |x| x.split("=", 2).last }
-        included = files.reject { |path| exclusions.any? { |e| path.start_with?(e) } }
-        typed = included.count { |p| File.foreach(p).take(5).any? { |l| l.match?(/^\s*#\s*typed:\s*(true|strict|strong)\b/) } }
-        puts JSON.generate(changed_rb_files: files.size, excluded: files.size - included.size, typed_true_or_above: typed)
-      RUBY
-      JSON.parse(env.exec!("setpriv --reuid=solver --regid=solver --init-groups env HOME=/home/solver ruby -e #{Shellwords.escape(script)}").output)
+      cmd = %q{ruby -r/opt/verify/checks/type_check -e 'puts JSON.generate(TypeCheck.coverage)'}
+      JSON.parse(env.exec!(Provider.run_as_solver("/home/solver", cmd)).output)
     end
   end
 end

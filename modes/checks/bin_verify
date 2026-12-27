@@ -10,7 +10,7 @@ require "time"
 mode = ENV.fetch("VERIFY_MODE", "batch")
 dir = ENV.fetch("VERIFY_SNAPSHOT_DIR", Recorder::DIRS["verify"])
 names = case mode
-when "sorbet" then ARGV.include?("--update-rbi") ? %w[tapioca_dsl sorbet] : ["sorbet"]
+when "sorbet" then ["sorbet"]
 when "batch" then %w[database_consistency archspec rubocop_rails brakeman]
 else abort "Invalid verification mode"
 end

@@ -4,6 +4,7 @@ require "json"
 require "digest"
 require "open3"
 require "shellwords"
+require_relative "type_check"
 
 module Findings
   module_function
@@ -58,7 +59,7 @@ module Findings
   def command(name, root, file)
     case name
     when "rubocop_rails"
-      "rubocop --cache false --config #{root}/checks/rubocop_behavioral.yml --format json #{Shellwords.escape(file) if file}"
+      "rubocop --cache false --force-exclusion --config #{root}/checks/rubocop_behavioral.yml --format json #{Array(file).shelljoin}"
     when "archspec" then "archspec check --format json --config #{root}/checks/archspec.rb"
     when "brakeman" then "brakeman --quiet --no-pager --exit-on-warn --exit-on-error -f json"
     when "database_consistency" then "database_consistency -c #{root}/checks/database_consistency.yml"
@@ -69,6 +70,7 @@ module Findings
   end
 
   def run(name, file: nil, root: ENV.fetch("VERIFY_ROOT", "/opt/verify"), override: nil)
+    return TypeCheck.run if name == "sorbet" && !override
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     cmd = override || "RAILS_ENV=test BUNDLE_GEMFILE=#{root}/Gemfile bundle exec #{command(name, root, file)}"
     # A tool failure (including malformed JSON) cannot become a successful scan.

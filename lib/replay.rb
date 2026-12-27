@@ -9,10 +9,15 @@ module Replay
 
   # Start over for each measurement. In particular, neither a previous visible
   # suite nor another migration should change the database we are testing.
-  def with_submission(task, contents)
+  def with_submission(task, contents, prepare_types: false)
     CheckEnvironment.offline(task) do |env|
       patch = Lemans::Trial::Patch.new(task, env)
       patch.seal!
+      if prepare_types
+        CheckEnvironment.install(env, task)
+        CheckEnvironment.types(env)
+        env.exec!("rm -rf /app/sorbet")
+      end
       patch.replay!([contents])
       yield env, patch
     end
@@ -67,22 +72,34 @@ module Replay
     [{ "checker" => "rubocop_rails", "error" => e.message[0, 250] }]
   end
 
-  def checks(task, contents, names: CHECKERS, from_schema: false)
+  def checks(task, contents, names: CHECKERS, from_schema: false, declarations: {})
     common = CHECKERS & names
     raise "Invalid replay selection" if names.empty? || (names - common - ["sorbet"]).any?
     raise "Schema replay only applies to Database Consistency" if from_schema && names != ["database_consistency"]
-    with_submission(task, contents) do |env, patch|
+    typed = names.include?("sorbet")
+    with_submission(task, contents, prepare_types: typed) do |env, patch|
       patch.restore_baseline!(task.verifier.restore_paths)
-      CheckEnvironment.install(env, task)
-      env.exec!(from_schema ? "bin/rails db:test:prepare" : "RAILS_ENV=test bin/rails db:migrate", timeout: 180)
-      results = common.empty? ? [] : CheckEnvironment.run(env, common)
-      if names.include?("sorbet")
+      CheckEnvironment.install(env, task) unless typed
+      results = []
+      if typed
         begin
-          CheckEnvironment.types(env)
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "user-rbi.json")
+            File.write(path, JSON.generate(declarations))
+            env.upload(path, "/run/user-rbi.json")
+          end
+          env.exec!(%q{test ! -e sorbet && test ! -L sorbet && cp -a /opt/verify/type-baseline/sorbet . &&
+            ruby -r/opt/verify/checks/type_check -e 'TypeCheck.restore("/app", JSON.parse(File.read("/run/user-rbi.json")))'})
           results.concat(CheckEnvironment.run(env, ["sorbet"]))
         rescue StandardError => e
           results << { "checker" => "sorbet", "error" => e.message[0, 250] }
+        ensure
+          env.exec!("rm -rf /app/sorbet")
         end
+      end
+      unless common.empty?
+        env.exec!(from_schema ? "bin/rails db:test:prepare" : "RAILS_ENV=test bin/rails db:migrate", timeout: 180)
+        results.concat(CheckEnvironment.run(env, common))
       end
       { status: results.any? { |r| r["error"] } ? "unknown" : "measured", checkers: results }
     end

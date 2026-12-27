@@ -34,11 +34,11 @@ config.tasks.each do |task|
     case task.name
     when "ft-webhook-delivery-trust-and-restart"
       base = JSON.parse(CheckEnvironment.baseline_path(task).read)
-      raise "Missing fixture" unless base.fetch("sorbet").size == 3
+      raise "Missing fixture" unless base.fetch("sorbet").any?
       env.exec!(%q{printf '# typed: true\nclass AnotherProbe; def f; 1 + "bad"; end; end\n' >app/models/another_probe.rb})
       result = run.call(["sorbet"]).first
       raise "Regression masked" unless result.fetch("findings").map { |f| f["rule"] } == ["7002"]
-      puts "Sorbet retained the new error while subtracting three existing ones"
+      puts "Sorbet retained the new error while subtracting existing errors"
     when "ft-card-drop-settled-landing"
       entry = JSON.parse(CheckEnvironment.baseline_path(task).read)["rubocop_rails"].find { |f| f["rule"] == "Lint/UnusedMethodArgument" }
       raise "No unused-argument control available" unless entry

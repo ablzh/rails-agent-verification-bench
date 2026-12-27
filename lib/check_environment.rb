@@ -11,7 +11,8 @@ module CheckEnvironment
 
   def input_id(task)
     inputs = [task.digest, task.config.digest, task.environment_image.name]
-    %w[findings.rb archspec.rb database_consistency.yml rubocop_behavioral.yml].each do |file|
+    inputs << Digest::SHA256.file(__FILE__).hexdigest
+    %w[findings.rb type_check.rb archspec.rb database_consistency.yml rubocop_behavioral.yml].each do |file|
       inputs << Digest::SHA256.file(File.join(ROOT, "modes/checks", file)).hexdigest
     end
     Digest::SHA256.hexdigest(inputs.join("/"))
@@ -41,8 +42,15 @@ module CheckEnvironment
   end
 
   def types(env)
-    env.exec!("cp -a /opt/verify/sorbet-base/sorbet /app/sorbet && " \
-              "RAILS_ENV=test BUNDLE_GEMFILE=/opt/verify/Gemfile bundle exec tapioca dsl --environment test --workers 2 >/tmp/dsl.log", timeout: 180)
+    env.exec!(<<~'SH', timeout: 180)
+      set -eu
+      cp -a /opt/verify/sorbet-base/sorbet /app/sorbet
+      sed -i '/ignore=.*\.rb/d' sorbet/config
+      printf '%s\n' '--parser=prism' '--enable-experimental-rbs-comments' >>sorbet/config
+      RAILS_ENV=test BUNDLE_GEMFILE=/opt/verify/Gemfile bundle exec tapioca dsl --environment test --workers 2 >/tmp/dsl.log
+      ruby -r/opt/verify/checks/type_check -e 'TypeCheck.prepare'
+      chmod -R a+rX,go-w /opt/verify/type-baseline
+    SH
   end
 
   def run(env, names)

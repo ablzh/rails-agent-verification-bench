@@ -53,6 +53,7 @@ class InMemoryRunner
     output = case command
              when /agy --version/ then "1.6.4"
              when /changed_rb_files/ then "{}"
+             when /TypeCheck\.coverage/ then '{"user_rbi":{}}'
              when /Recorder\.snapshot/ then Base64.strict_encode64("diff --git a/file b/file")
              when /ls-files/ then "a" * 64
              else ""
