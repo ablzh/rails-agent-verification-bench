@@ -35,8 +35,31 @@ end
 paths.each do |file|
   dir = File.dirname(file)
   r = read.call(dir, "result.json")
-  next unless r.dig("outcome", "scored")
   raise "Unexpected model for this series" unless r.fetch("model") == expected_model
+  unless r.dig("outcome", "scored")
+    # Quota and verifier failures can legitimately lack init/result events.
+    # Check every surviving response, without adding regrade copies to usage.
+    sessions = %w[agent.result.json critic_session.json].filter_map do |name|
+      read.call(dir, name) if File.file?("#{dir}/#{name}")
+    end
+    count = 0
+    sessions.each do |session|
+      raise "Wrong CLI" unless session["version"] == VerificationModes::RUNTIME["agy_cli"]
+      Delivery.sessions(session).each_value do |part|
+        part.fetch("transcript").each do |row|
+          next unless row["type"] == "PLANNER_RESPONSE"
+          raise "Wrong response model" unless row["model"] == expected_model
+          count += 1
+        end
+      end
+    end
+    if File.file?("#{dir}/resources.json")
+      raise "Resource evidence changed" unless SessionEvidence.summary(sessions) == read.call(dir, "resources.json")
+    end
+    puts JSON.generate(trial: r["trial"], mode: r["agent"], model: r["model"], scored: false,
+      outcome: r.dig("outcome", "name"), available_sessions: sessions.size, observed_responses: count)
+    next
+  end
   main = read.call(dir, "agent.result.json")
   meta = read.call(dir, "mode_meta.json")
   reviewer = File.exist?("#{dir}/critic_session.json") && read.call(dir, "critic_session.json")

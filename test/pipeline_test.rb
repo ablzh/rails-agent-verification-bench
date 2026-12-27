@@ -91,4 +91,14 @@ Dir.mktmpdir do |tmp|
     raise unless cli(*verify, success: false).include?("Unexpected model for this series")
   end
   puts "Main session checks reject wrong effort even when both records agree"
+  write.call("result", record.merge(outcome: { scored: false, name: "agent_error" }))
+  write.call("agent.result", native.merge(version: "1.6.4", subagents: { "child" => { transcript: native[:transcript] } }))
+  info = JSON.parse(cli(*verify))
+  raise unless info["scored"] == false && info["observed_responses"] == 2 && !info.key?("responses")
+  write.call("agent.result", native.merge(version: "1.6.4", subagents: { "child" =>
+    { transcript: [{ type: "PLANNER_RESPONSE", model: "other-model" }] } }))
+  raise unless cli(*verify, success: false).include?("Wrong response model")
+  write.call("agent.result", native.merge(version: "1.6.4", transcript: []))
+  raise unless JSON.parse(cli(*verify))["observed_responses"].zero?
+  puts "Interrupted sessions retain a separate count and enforce child models without duplicating the graded total"
 end
