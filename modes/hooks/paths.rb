@@ -121,7 +121,7 @@ module HookPaths
         next [] unless receiver == author || parent
         next [] if root && payload["rootConversationId"] && root != payload["rootConversationId"]
         File.delete(path)
-        current ||= key(files(root(payload)), DatabaseState.read)
+        current ||= Dir.chdir(root(payload)) { key(files(Dir.pwd), DatabaseState.read) }
         detail = item.except("pages").merge("recipient" => receiver, "invocation" => payload["invocationNum"])
         if current != item["version"]
           emit("diagnostic_skipped", detail, reason: "stale")

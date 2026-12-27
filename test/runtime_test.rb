@@ -63,7 +63,7 @@ modes.each do |n|
         injection = hook(env, "pre_invocation", invocationNum: 2, conversationId: "worker", rootConversationId: "root")
         events = env.exec!("cat /run/verify-hooks/events.jsonl").output.lines.map { |line| JSON.parse(line) }
         generated = events.find { |r| r["event"] == "diagnostic_generated" }
-        raise events.map { |e| e.slice("event","error","deferred") }.inspect unless generated &&
+        raise events.map { |e| e.slice("event","error","deferred","reason","unchanged_during_check","paths") }.inspect unless generated &&
           injection.to_s.include?(generated["diag_id"]) && generated["checkers"].size == 4 &&
           generated["checkers"].all? { |c| !c["error"] }
         succeed(env, "rm app/models/probe.rb")
