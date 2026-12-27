@@ -1,9 +1,11 @@
 # Stage 1 validation record · High 02
 
-**Candidate as of 27 December 2026.** No main trials have started. The
-earlier pilot stopped after four saved trials on `9ff02cf`. The export
-corrections in `60249f2` and `0f3d35b` changed the series identity.
-A fresh six-mode pilot and the final registration are pending.
+**Technical acceptance on 27 December 2026.** The fresh block completed
+six of six trials on `fc66b02`. At registration, zero of 360 main cells
+had started. The earlier pilot stopped after four saved trials on `9ff02cf`.
+The export corrections in `60249f2` and `0f3d35b` changed the series identity.
+The revised hooks, measurement rules, review and readiness checks followed.
+The two pilots have separate schedules and archives.
 
 The [protocol](protocol-v1.0.md) defines the measurements. The [runbook](../README.md#quick-start)
 contains the exact shell commands. Offline tests use temporary designs and
@@ -22,8 +24,56 @@ disposable containers. Private calibration, pilot and test records live under `w
 | 7 · Recovery | The matrix simulation checked Ctrl+C and stop requests during work, quota waits and retry delays, lock contention, restart, quota exhaustion, ambiguity, persistent retry limits and same-patch verification. Five and six simulated child sessions exposed incomplete reasoning counts and a wrong model. | [Matrix](../test/matrix_test.rb), [quota](../test/timeout_quota_test.rb), [control](../test/control_test.rb), [dashboard](../test/dashboard_test.rb), [lifecycle](../test/lifecycle_test.rb) |
 | 8 · Analysis | Five paired comparisons use Holm adjustment. Synthetic totals of 39 and 36 successes out of 60 produced +5 percentage points in the separate Hooks minus Batch estimate. Missing grades widened bounds. Repeated displays left endpoint measurements unchanged. Database replays required matching evidence. | [Contrasts](../test/contrasts_test.rb), [audit](../test/audit_test.rb), [pipeline](../test/pipeline_test.rb), [replay](../test/replay_test.rb) |
 | 9 · Calibration | The 20 prepared tasks were neutral under the solver UID. Empty submissions scored zero on 20/20 tasks. The 20/20 references received full credit with 179/179 passing hidden checks. Thirteen browser controls across four tasks passed. A deliberately stalled render was classified as an ungraded verifier error. | [Neutrality](../test/neutrality_test.rb), [browser](../test/browser_test.rb), [calibration](../bin/calibrate), [readiness](../bin/readiness) |
-| 10 · Live block | **Incomplete.** The four archived trials have verified sessions and independent audits. Baseline and Batch were still pending. No model ran on the corrected revision. | [Native sessions](../analysis/verify_sessions.rb), [offline audit](../bin/audit), [pilot procedure](../README.md#technical-pilot) |
-| 11 · Registration | **Pending.** A disposable clone passed the registration tests with a temporary fixture and rejected an altered source. The original order and the 60 selected controls, including the nested 24, were reconstructed without creating a live schedule. | [Reconstruction](../repro/registration.rb), [tag verification](../repro/check.rb), [handoff](../README.md#run-stop-and-resume) |
+| 10 · Live block | Six of six isolated trials completed. Native sessions, audits, repeated exports, analysis and readiness passed. The earlier four records were never rebound. | [Native sessions](../analysis/verify_sessions.rb), [offline audit](../bin/audit), [pilot procedure](../README.md#technical-pilot) |
+| 11 · Registration | A disposable clone passed the registration checks and rejected an altered source. The final protocol binds the checked code, versions, trial order and source checksums. The original order and the 60 selected controls, including the nested 24, were reconstructed without creating a live schedule. | [Reconstruction](../repro/registration.rb), [tag verification](../repro/check.rb), [handoff](../README.md#run-stop-and-resume) |
+
+## Six-mode technical block
+
+The separate block on `fc66b02` used the normal terminal dashboard,
+`ft-card-reactions`, `gemini-helium-high` and the pinned Linux ARM64
+CLI 1.6.4. All six cells finished on their first attempt. Six independent
+audits completed. All 378 recorded model responses used the intended model.
+The six submissions passed all 42 ticket checks in aggregate. A single
+ticket cannot estimate a difference between workflows. None of these cells
+enters the main sample.
+
+| Mode | Native responses | Elapsed seconds within the shared deadline | Evidence |
+|---|---:|---:|---|
+| Baseline | 45 | 269.6 | No skills, added checks, hook events or automatic return. |
+| Skills | 52 | 332.7 | The native transcript shows the complete 22 lines of `rails-safe-migrations` and 20 lines of `rails-schema-and-queries`. |
+| Sorbet | 69 | 384.6 | Three voluntary checks, 26 of 26 warning items received. One explicit type directive, seven of seven applicable files checked, five signatures, fresh RBI. The clean first report also served as the final report. |
+| Batch | 66 | 402.9 | The first four-tool scan began 0.23 s after submission. Both warnings reached the solver in one return. The solver reran the package once. The final patch differed from the draft. |
+| Hooks | 58 | 496.4 | 47 change batches, 44 reports and 87 tool executions. Five of five sent items were received by the solver before submission. The clean full report required no automatic return. |
+| Critic | 88 | 535.1 | Review setup took 3.5 s, independent review 194.4 s and revision 71.6 s. The reviewer used 69 tool calls. Both trees remained intact. The 5,814-byte free-form response reached the original solver verbatim once. |
+
+The early tools ran 21 ArchSpec, 30 RuboCop Rails, 33 Brakeman and three
+Database Consistency checks. Nineteen plans deferred the database check.
+Total synchronous waiting was 142.6 s, with a maximum report interval of
+8.61 s. The native record confirms each dispatched warning. Three other
+reports were withheld after input changes. One local lint observation
+spanned changes that included route configuration. Two project scans were
+followed by template changes. The same complete finding appeared in a
+dispatched report before submission. This observation does not establish
+that every withheld report had become incorrect. The guard deliberately
+treats configuration changes conservatively.
+
+The solution-level comparison observed one changed Batch solution after
+two automatically returned items. The comparison was inapplicable for
+Sorbet and Hooks because both first reports were clean. Controlled tests
+cover unchanged endpoints, missing evidence, no subsequent turn, automatic
+returns in all three modes and partial delivery. No live session spawned a
+child. The archived Markdown case was reproduced offline with real checkers
+and a simulated invocation. Standalone approval, transport failures and
+deadline exhaustion have simulation coverage.
+
+The two exports reproduced identical CSV checksums. Every scheduled row
+had the same 186 columns. The pilot analysis and readiness checks completed.
+The [registration](protocol-v1.0.json) records the block's source revision
+separately from the final documentation and source checksums.
+
+The private pilot manifest covers 190 files. All checksums matched
+immediately after export and audit. The registration records the SHA-256
+of that manifest. Session content and the individual file list stay private.
 
 ## Calibration identity
 
@@ -84,7 +134,7 @@ files now participate in the task baseline. A residual baseline diagnostic
 does not automatically disqualify a submission. New occurrences can still
 survive subtraction.
 
-## Evidence from the interrupted pilot
+## Historical evidence from the interrupted pilot
 
 The pilot used `ft-card-reactions`, `gemini-helium-high` and CLI 1.6.4.
 Session verification confirmed the configured model on 268 of 268 recorded
@@ -167,7 +217,7 @@ On the original Sorbet and Hooks records, the first automatic report and a
 later solver turn were confirmed. Both submissions changed by final handoff.
 The [solution comparison](../test/reaction_test.rb) counts each once.
 
-### Review evidence
+### Review evidence before the free-form update
 
 The reviewer used a separate native High session with the complete
 request and a verified tree. The initial patch, local base and tree

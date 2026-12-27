@@ -4,12 +4,11 @@
 
 The unit of assignment is one ticket, one verification mode and one repetition.
 We will run **20 Fizzy tickets × 6 modes × 3 repetitions**. We will use all
-360 scheduled cells from a fresh series. Registration will bind the design,
-model, planned order and control sample.
-The [machine-readable record](protocol-v1.0.json) describes the same design.
-Its status stays `candidate` until the six-mode technical block and the
-[validation checks](validation-high-02.md) pass. The preliminary registration
-remains available at its original Git tag.
+360 scheduled cells from a fresh series. The [machine-readable registration](protocol-v1.0.json)
+binds the design, model, planned order and control sample. The
+[validation record](validation-high-02.md) separates the successful
+technical block from the earlier interrupted pilot. The preliminary
+registration remains available at its original Git tag.
 
 ## Why register a fresh series?
 
@@ -485,8 +484,8 @@ based on results.
 ## How to verify this record
 
 Use the [replication instructions](../README.md#quick-start) and the
-[validation record](validation-high-02.md). After the live pilot, the annotated local tag
-`protocol-v1.0-high-02` will carry the SHA-256 of the complete checksum list
+[validation record](validation-high-02.md). The annotated local tag
+`protocol-v1.0-high-02` carries the SHA-256 of the complete checksum list
 for this revision. Verify the historical lists at their own tags. A local
 tag supplies an integrity check. It supplies no independent timestamp.
 

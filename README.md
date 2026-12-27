@@ -1,6 +1,6 @@
 # rails-agent-verification-bench
 
-> **High 02 is a candidate.** The first technical block stopped after four saved trials. The [validation record](docs/validation-high-02.md) separates those trials from the offline checks of the export fix. The six-mode pilot on the corrected revision and its registration are pending. The registration, tag and main-study steps below apply after those checks. The updated JSON is a candidate. Verify the preliminary JSON and its checksum list at the original tag.
+> **High 02 passed its six-mode technical pilot.** The [validation record](docs/validation-high-02.md) separates the corrected pilot from the four earlier trials and offline controls. The [v1.0 registration](docs/protocol-v1.0.json) starts at zero of 360 study cells. Verify the preliminary records at their original tags.
 
 Reproducible verification layers, frozen prompts/skills, hooks, batch scheduler, automated post-handoff auditor, and statistical analyzer for comparing **6 external verification modes** on autonomous AI coding agents solving all **20 Rails Foundation Stage 2 feature tasks** on [`basecamp/fizzy`](https://github.com/basecamp/fizzy) (`8112b3d`).
 
