@@ -6,7 +6,7 @@ require "yaml"
 
 module Repro
   ROOT = File.expand_path("..", __dir__)
-  TAG = "protocol-v1.0"
+  TAG = "protocol-v1.0-addendum-02"
   COMMIT = "refs/tags/#{TAG}^{commit}"
   INPUTS = %w[bin lib docker modes Gemfile Gemfile.lock versions.yml].freeze
   module_function
@@ -24,7 +24,7 @@ module Repro
   end
 
   def check!
-    list = "docs/protocol-v1.0.sha256"
+    list = "docs/#{TAG}.sha256"
     sums = git(ROOT, "show", "#{COMMIT}:#{list}")
     message = git(ROOT, "cat-file", "tag", "refs/tags/#{TAG}")
     raise "Unexpected protocol tag" unless message.lines.map(&:strip).include?(Digest::SHA256.hexdigest(sums))

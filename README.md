@@ -8,6 +8,8 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 The [v1.0 protocol](docs/protocol-v1.0.md) fixes the main design before the first trial. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
+On 27 December 2026, after seven graded trials, [addendum 02](docs/protocol-v1.0-addendum-02.md) recorded a critic input failure and authorized one fresh attempt for the ungraded eighth trial. The original registration and grades are preserved. Use the amended release for new replications.
+
 | Release | Question | Evidence |
 |---|---|---|
 | v1.0 | Which verification workflows help the agent solve tickets, and at what cost? | The six-mode benchmark, session checks, automated audit and statistical analysis |
@@ -44,21 +46,23 @@ Use Git, curl, tar, a C toolchain, host Ruby **4.0.10** and Bundler **4.0.20**. 
 ```sh
 git clone https://github.com/ablzh/rails-agent-verification-bench.git
 cd rails-agent-verification-bench
-git switch --detach protocol-v1.0
+git switch --detach protocol-v1.0-addendum-02
 ruby -v
 bundle -v
 ruby repro/check.rb
 ```
 
-Use the annotated tag `protocol-v1.0` dated 27 December 2026, with Gemini Helium High, the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts) and [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings). The previous High registration at `a0a920d` is preserved as `protocol-v1.0-before-finding-fix`. The earlier Extra High and first published registrations remain available as `protocol-v1.0-before-high` and `protocol-v1.0-original`.
+The annotated tag `protocol-v1.0-addendum-02` includes the corrected critic transport. The original `protocol-v1.0` tag remains at `8b34658` with Gemini Helium High, the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts) and [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings). The previous High registration at `a0a920d` is preserved as `protocol-v1.0-before-finding-fix`. The earlier Extra High and first published registrations remain available as `protocol-v1.0-before-high` and `protocol-v1.0-original`.
 
 Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
 
 ```sh
-git rev-parse protocol-v1.0
-shasum -a 256 docs/protocol-v1.0.sha256
-shasum -a 256 -c docs/protocol-v1.0.sha256
+git rev-parse protocol-v1.0-addendum-02
+shasum -a 256 docs/protocol-v1.0-addendum-02.sha256
+shasum -a 256 -c docs/protocol-v1.0-addendum-02.sha256
 ```
+
+Each list covers its own checkout. Verify the original list `docs/protocol-v1.0.sha256` in a separate checkout of `protocol-v1.0`.
 
 ### 2. Install the locked bundle and run offline tests
 
@@ -191,6 +195,20 @@ The controls require 20 scored empty patches at zero and 20 full-credit referenc
 The critic receives the ticket and complete proposed patch in a new sandbox. The transport uses agy's stream-JSON input, one user event per part. Each payload is at most 128,000 UTF-8 bytes. For larger reviews the same conversation receives ordered parts and is told to defer its verdict until the last one. All responses count towards the shared budget. Transcript checks require the full prompt, the requested model and zero tool calls. The initial session gets at most 75 minutes. The overall 90-minute budget includes the review and a single possible revision. Critic failures remain ungraded. Empty patches skip review. The audit grades a different draft separately. It verifies the SHA-256 of the archived draft before reusing the primary grade for an identical submission. The agent and reviewer have separate native usage records, and the main result includes both.
 
 ## Main study
+
+### Resuming the registered study after trial 008
+
+This section applies only to the [registered continuation](docs/protocol-v1.0-addendum-02.json). Independent replications start with the corrected transport and their own series ID. The critic sees reversible ASCII notation for Unicode Private Use characters. The delivery check compares every complete message in order. The archived patch and verifier input stay byte-identical.
+
+Keep the original `work/schedule.json`, private protocol files, `work/incident-008/evidence.sha256` and all eight attempts in place. Skip the initialization below. The following command checks the saved state without calling the provider or running a trial.
+
+```sh
+bundle exec ruby bin/run_matrix --dry-run --no-quota-check --model gemini-helium-high
+```
+
+Before the retry, expect seven graded cells, 353 pending and `Next attempt: 2 (critic_transport)` for `r1__ft-i18n-support__mode6-critic`. Use the normal [run command](#run-stop-and-resume) to continue. The historical error remains visible. The runner checks the private inventory, starts a fresh solver and keeps the ungraded record and its usage. A second incomplete review stops the run. Never delete the failed attempt.
+
+The primary CSV retains the original schedule ID in `series`. Both CSVs include `execution_series` for the harness that produced each recorded result or attempt. Only attempt 001 of the first eight cells uses the original identity. The amended identity applies to the retry and subsequent work. The exports, history and storage sensitivity checks enforce this boundary.
 
 ### Before the first main result
 

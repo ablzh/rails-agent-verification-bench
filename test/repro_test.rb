@@ -14,6 +14,22 @@ end
 
 versions = Repro.check!
 runtime = versions.fetch("runtime")
+registration = CriticRecovery::REGISTRATION
+original = "refs/tags/#{registration.fetch("original_tag")}^{}"
+raise "Original registration moved" unless Repro.git(Repro::ROOT, "rev-parse", original).strip == registration.fetch("original_commit")
+base = JSON.parse(Repro.git(Repro::ROOT, "show", "#{original}:docs/protocol-v1.0.json"))
+raise "Inconsistent amendment" unless registration.fetch("tag") == Repro::TAG &&
+  registration.fetch("original_series") == base.fetch("series") &&
+  registration.fetch("continuation_series").match?(/\A[0-9a-f]{64}\z/) &&
+  registration.fetch("continuation_series") != base.fetch("series") &&
+  registration.fetch("schedule_sha256") == base.fetch("private_artifact_sha256").fetch("work/schedule.json") &&
+  registration.fetch("retry_cell") == CriticRecovery::CELL &&
+  registration.fetch("model") == runtime.fetch("model")
+%w[protocol-v1.0.md protocol-v1.0.json protocol-v1.0.sha256 protocol-v1.0-addendum-01.md protocol-v1.0-addendum-01.sha256].each do |doc|
+  frozen = Repro.git(Repro::ROOT, "show", "#{original}:docs/#{doc}")
+  raise "Original protocol changed" unless File.read(File.join(Repro::ROOT, "docs", doc)) == frozen
+end
+puts "Original protocol, schedule identity and dated critic amendment agree"
 raise "Protocol model changed" unless runtime.fetch("model") == "gemini-helium-high" &&
   JSON.parse(File.read(File.join(Repro::ROOT, "docs/protocol-v1.0.json"))).fetch("model") == runtime.fetch("model")
 raise "Wrong agy release" unless Repro::AGY_URL.include?("/#{runtime.fetch('agy_cli')}-")
