@@ -12,7 +12,7 @@ module HookChecks
 
   # The checker and its subprocesses share a process group. A slow checker
   # cannot outlive its recorded timeout. No streaming truncation or pipe limit.
-  def bounded(checker, paths, deadline)
+  def bounded(checker, paths, deadline, scope)
     started = clock
     remaining = deadline - started
     result = { "checker" => checker, "ok" => false, "findings" => [], "error" => "timeout" }
@@ -25,8 +25,6 @@ module HookChecks
         begin
           override = ENV["HOOK_CHECK_CMD_OVERRIDE"] unless LIVE
           override = format(override, path: paths.first.to_s.shellescape) if override
-          paths_to_lint = paths.select { |p| p.end_with?(".rb") && File.file?(p) && !File.symlink?(p) }
-          scope = paths_to_lint if checker == "rubocop_rails" && !paths_to_lint.empty? && paths.all? { |p| p.end_with?(".rb") }
           report = Findings.run(checker, override:, file: scope)
           report["scope"] = scope || "project"
           temp.write(JSON.generate(report))
@@ -106,10 +104,12 @@ module HookChecks
       return unless paths
       id = "diag-#{SecureRandom.hex(10)}"
       version = key(now, state)
+      scope = lint_scope(paths, now) if selected.include?("rubocop_rails")
+      versions = input_versions(now, state, selected, scope)
       fields = ctx.merge("author" => owner, "paths" => paths, "version" => version, "database" => state,
         "concurrent_edits" => !!conflict, "diag_id" => id, "snapshot_id" => id, "phase" => "hook", "reconciled" => reconcile,
         "selected" => selected, "deferred" => postponed ? ["database_consistency"] : [],
-        "started_at" => started_at)
+        "input_versions" => versions, "started_at" => started_at)
       if closing
         emit("hook_missed", fields, reason: "handoff")
         return
@@ -118,10 +118,21 @@ module HookChecks
       return if selected.empty?
       patch = Recorder.snapshot(base)
       rows = selected.map do |name|
-        emit("hook_started", ctx, diag_id: id, checker: name) if clock < deadline
-        bounded(name, paths, deadline)
+        emit("hook_started", ctx, diag_id: id, checker: name, version:, input_version: versions[name]) if clock < deadline
+        bounded(name, paths, deadline, name == "rubocop_rails" ? scope : nil)
       end
-      unchanged = key(files(base), DatabaseState.read) == version && patch == Recorder.snapshot(base)
+      after = files(base)
+      database = DatabaseState.read
+      current = input_versions(after, database, selected, scope)
+      same_tree = key(after, database) == version
+      unchanged = same_tree && patch == Recorder.snapshot(base)
+      # A different patch on an apparently identical tree is ambiguous.
+      current.transform_values! { nil } if same_tree && !unchanged
+      rows.each do |row|
+        name = row.fetch("checker")
+        row["observed"] = current[name]
+        row["inputs_unchanged"] = current[name] == versions[name]
+      end
       event = if rows.any? { |r| r["error"] == "timeout" }
         "hook_timeout"
       elsif rows.any? { |r| r["error"] }
@@ -134,13 +145,12 @@ module HookChecks
       report = fields.merge("event" => event, "unchanged_during_check" => unchanged, "checkers" => rows,
         "timestamp" => Time.now.utc.iso8601(6), "duration_s" => (clock - started).round(3))
       Recorder.emit("hooks", report, dir: DIR, id:, patch:)
-      return unless rows.any? { |r| r["findings"].any? }
-      item = fields.slice("diag_id", "root", "author", "version", "call")
-      if unchanged && owner && !owner.empty?
-        pending(item.merge("pages" => Feedback.pages(report)))
-      else
-        emit("diagnostic_skipped", item, reason: unchanged ? (conflict ? "concurrent_edits" : "unknown_author") : "stale")
-      end
+      warnings = rows.filter_map { |r| r["checker"] if r["findings"].any? }
+      return if warnings.empty?
+      item = fields.slice("diag_id", "root", "author", "version", "call").merge(
+        "input_versions" => versions.slice(*warnings), "scope" => scope, "report" => report.slice("snapshot_id", "checkers"))
+      reason = conflict ? "concurrent_edits" : "unknown_author" if !owner || owner.empty?
+      dispatch(item, current, skip: reason)
     end
   end
 end

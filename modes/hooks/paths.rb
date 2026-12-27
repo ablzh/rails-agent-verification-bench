@@ -2,6 +2,7 @@
 
 require_relative "../checks/recorder"
 require_relative "../checks/database_state"
+require_relative "../checks/feedback"
 require "time"
 require "securerandom"
 
@@ -50,6 +51,41 @@ module HookPaths
   def key(*values) = Digest::SHA256.hexdigest(JSON.generate(values))
   def changed(before, after) = (before.keys | after.keys).reject { |p| before[p] == after[p] }
   def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  # The pinned CLI runs with an explicit config and bundle, no RuboCop cache.
+  # Include project configuration, Rails schema and dependencies even for
+  # file lint. Only a bounded, regular-file invocation gets a narrower key.
+  def lint_scope(paths, tree)
+    return unless paths.all? { |p| p.end_with?(".rb") }
+    files = paths.select { |p| tree[p] && !tree[p].start_with?("link:") }
+    files unless files.empty?
+  end
+
+  def lint_inputs(tree, scope)
+    root = LIVE ? "/opt/verify" : ENV.fetch("VERIFY_ROOT", "/opt/verify")
+    inputs = %w[Gemfile Gemfile.lock baseline.json checks/rubocop_behavioral.yml checks/findings.rb].to_h do |file|
+      path = File.join(root, file)
+      [file, (Digest::SHA256.file(path).hexdigest if File.file?(path))]
+    end
+    dependencies = tree.select do |p, _|
+      p.match?(%r{(?:\A|/)(?:\.rubocop[^/]*|\.ruby-version|\.bundle/config|Gemfile[^/]*|gems\.rb|gems\.locked|[^/]+\.gemspec|db/[^/]*schema[^/]*\.rb|config/.*|lib/rubocop/.*)\z})
+    end
+    # db/schema.rb can be ignored by Git but consulted by rubocop-rails.
+    schema = Digest::SHA256.file("db/schema.rb").hexdigest if File.file?("db/schema.rb")
+    key(scope.map { |p| [p, tree[p]] }, inputs, dependencies, schema)
+  end
+
+  def input_versions(tree, state, tools, scope)
+    project = key(tree, state)
+    tools.to_h do |name|
+      version = if name == "rubocop_rails"
+        key(name, lint_inputs(tree, scope || []), scope || project)
+      else
+        project
+      end
+      [name, version]
+    end
+  end
 
   def context(payload)
     tool = payload["toolCall"] || {}
@@ -105,8 +141,27 @@ module HookPaths
     locked { write("#{QUEUE}/ended-#{key(root, author)}", true) }
   end
 
-  def pending(item)
-    locked { write("#{QUEUE}/pending-#{item.fetch("diag_id")}", item) }
+  def dispatch(item, current, receiver: nil, invocation: nil, parent: false, skip: nil)
+    detail = item.except("report")
+    detail = detail.merge("recipient" => receiver, "invocation" => invocation) if receiver
+    versions = item.fetch("input_versions")
+    valid, stale = versions.keys.partition { |name| current[name] == versions[name] }
+    if stale.any?
+      emit("diagnostic_skipped", detail, tools: stale, observed: current.slice(*stale), reason: "stale")
+    end
+    return [] if valid.empty?
+    if skip
+      emit("diagnostic_skipped", detail, tools: valid, observed: current.slice(*valid), reason: skip)
+      return []
+    end
+    unless receiver
+      queued = item.merge("input_versions" => versions.slice(*valid))
+      locked { write("#{QUEUE}/pending-#{item.fetch("diag_id")}", queued) }
+      return []
+    end
+    pages = Feedback.pages(item.fetch("report"), only: valid)
+    emit("diagnostic_sent", detail, tools: valid, observed: current.slice(*valid), route: parent ? "completed_child" : "author")
+    pages
   end
 
   def drain(payload)
@@ -121,14 +176,11 @@ module HookPaths
         next [] unless receiver == author || parent
         next [] if root && payload["rootConversationId"] && root != payload["rootConversationId"]
         File.delete(path)
-        current ||= Dir.chdir(root(payload)) { key(files(Dir.pwd), DatabaseState.read) }
-        detail = item.except("pages").merge("recipient" => receiver, "invocation" => payload["invocationNum"])
-        if current != item["version"]
-          emit("diagnostic_skipped", detail, reason: "stale")
-          next []
+        versions = Dir.chdir(root(payload)) do
+          current ||= [files(Dir.pwd), DatabaseState.read]
+          input_versions(*current, item.fetch("input_versions").keys, item["scope"])
         end
-        emit("diagnostic_sent", detail, route: parent ? "completed_child" : "author")
-        item.fetch("pages")
+        dispatch(item, versions, receiver:, invocation: payload["invocationNum"], parent:)
       end
     end
   end

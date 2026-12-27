@@ -146,6 +146,7 @@ class Audit
         { id:, phase: report["phase"], checker: name, scope: check["scope"], author: report["author"],
           count: check["findings"]&.size, received: receipts.count { |r| r["receipts"].any? },
           error: check["error"], confirmed_snapshot: report["unchanged_during_check"],
+          confirmed_inputs: check.fetch("inputs_unchanged", report["unchanged_during_check"]),
           recipients: receipts.flat_map { |r| r["receipts"].map { |m| m["session"] } }.uniq,
           differs_from_final: (report["patch_sha256"] != final_digest if report["patch_sha256"]) }
       end

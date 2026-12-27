@@ -57,7 +57,10 @@ module Delivery
       Feedback.rows(report).map do |entry|
         seen = index[entry.fetch("text")]
         intended = case phase
-        when "hook" then sent.fetch(entry["id"], []).map { |e| e["recipient"] }.compact.uniq
+        when "hook"
+          sent.fetch(entry["id"], []).filter_map do |event|
+            event["recipient"] if !event.key?("tools") || event.fetch("tools").include?(entry["checker"])
+          end.uniq
         when "first" then revision_start ? [raw.fetch("conversation_id")] : []
         else []
         end

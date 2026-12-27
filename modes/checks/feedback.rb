@@ -21,9 +21,10 @@ module Feedback
     entries
   end
 
-  def pages(report, limit: 3_500)
+  def pages(report, limit: 3_500, only: nil)
     id = report.fetch("snapshot_id")
-    lines = report.fetch("checkers").map do |check|
+    lines = report.fetch("checkers").filter_map do |check|
+      next if only && !only.include?(check["checker"])
       result = if check["error"]
         "INCOMPLETE (#{check["error"].to_s.lines.first.to_s.strip})"
       elsif check["ok"]
@@ -33,7 +34,8 @@ module Feedback
       end
       "#{check["checker"]} #{result}"
     end
-    lines.concat(rows(report).map { |entry| entry.fetch("text") })
+    # Number against the original snapshot, even for a partial dispatch.
+    lines.concat(rows(report).filter_map { |entry| entry.fetch("text") if !only || only.include?(entry["checker"]) })
     pages = [[]]
     size = 0
     lines.each do |line|
