@@ -33,6 +33,8 @@ Compare the five interventions with baseline on paired task differences using tw
 
 **Release v1.0.** Lock the schedule, exact submitted patches, trial IDs, grade evidence, model and CLI identifiers, image IDs, task and source hashes, dates and attempt history in a private archive with checksums. Publish the protocol, scripts, aggregate CSV/JSON, uncertainty, missing-data counts and first article. State the limits of automated grading. External reviewers, their rehearsal and their subscription availability have no bearing on this release.
 
+Report the [exploratory share of required hidden checks passed](protocol-v1.0-high-02-addendum-01.md#exploratory-share-of-required-hidden-checks-passed) separately in v1.0. Disclose that the first 15 grades informed the decision to add it. Use the saved evidence and give each observed ticket equal weight. Keep the registered primary analysis unchanged.
+
 ## Stage 2 · Defects in submitted solutions
 
 After v1.0, select and record the exact GPT ID and Codex CLI version. Rehearse the [masked review workflow](../analysis/blind_review/README.md) on the separate six-case technical pilot. Check packet delivery, isolation, schema compliance, quota and invalid outputs. Use unrelated known-good and known-bad examples to validate the reviewer. Freeze the review configuration before assessing main patches. Never tune it on main outcomes.

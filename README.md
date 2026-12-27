@@ -10,7 +10,7 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 The [v1.0 protocol](docs/protocol-v1.0.md) and [validation record](docs/validation-high-02.md) describe a fresh 360-cell series under `work/high-02/`. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
-The [High 02 quota addendum](docs/protocol-v1.0-high-02-addendum-01.md) records a CLI rejection during trial 16. The first 15 grades and all 16 initial attempts stay in the archive. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) pins the continuation to the original schedule and identifies the corrected runner.
+[High 02 Addendum 01](docs/protocol-v1.0-high-02-addendum-01.md) records a CLI rejection during trial 16 and the exploratory measure added after inspecting the first 15 grades. All 15 grades and 16 initial attempts stay in the archive. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) pins the continuation to the original schedule and identifies the corrected runner.
 
 Seven grades and one interrupted attempt from the preliminary run informed the redesign. They stay in the archive and never enter the new sample. The [historical transport addendum](docs/protocol-v1.0-addendum-02.md) applies only to that preliminary series. Preserve its files and tags.
 
@@ -58,7 +58,7 @@ bundle -v
 ruby repro/check.rb
 ```
 
-The checkout above selects the commit recording the High 02 quota addendum. Use a full clone with tags. The [source check](repro/check.rb) verifies the original tagged protocol, the amended runner revision and the complete addendum file list. It rejects missing or extra measured inputs.
+The checkout above selects the latest commit recording High 02 Addendum 01. Use a full clone with tags. The [source check](repro/check.rb) verifies the original tagged protocol, the amended runner revision and the complete addendum file list. It rejects missing or extra measured inputs.
 
 Compare the commit, tag object and checksum list digests with the published record.
 
@@ -84,7 +84,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix feedback hook_inputs hook_readiness hook_routing reaction session_evidence submission type_scope contrasts registration; do
+  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity required_checks matrix feedback hook_inputs hook_readiness hook_routing reaction session_evidence submission type_scope contrasts registration; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -267,6 +267,16 @@ bundle exec ruby bin/analyze work/high-02/runs.csv
 Reconcile all attempts and missing measurements. Preserve the bound schedule, protocol archive, all trial directories, both CSVs, session checks, audit and analysis outputs in a private checksummed archive. Store an independent copy before preparing aggregate results. The blind review and its rehearsal belong to stage 2.
 
 The authoritative session data lives in `agent.result.json` and `critic_session.json`. The solver writes the first call to `agent.log` and the revision to `revision.log`. The session verifier exports `solver.events.jsonl`, `critic.events.jsonl` and `revision.events.jsonl` where applicable. It checks every response against the main model, conversation continuity, usage totals, event hashes and the reviewed patch. For a Low pilot, keep the isolated `runs/` directory beside its six-cell `schedule.json` so the verifier can identify the exception. Never mix pilots with the main export.
+
+### Exploratory required checks
+
+The [High 02 measure](docs/protocol-v1.0-high-02-addendum-01.md#exploratory-share-of-required-hidden-checks-passed) describes the share of required hidden checks passed on each ticket. It was added after viewing 15 grades. The aggregate report reads the latest saved `work/high-02/runs.csv` and archived evidence for this registration. It works during collection without stopping the runner, exporting again, rerunning tests or changing any scores.
+
+```sh
+bundle exec ruby analysis/required_checks.rb
+```
+
+Use the reconciled final export for mode comparisons. Add `--pairs` for per-mode means and paired differences with equal ticket weights, or `--csv` for the private per-cell table on standard output. Keep that table separate from both official CSVs. A blank fraction means the hidden suite was unobserved. The matched sample can differ across comparisons.
 
 ### Grading, audit and sensitivity analyses
 

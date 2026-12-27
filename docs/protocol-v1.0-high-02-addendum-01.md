@@ -1,8 +1,8 @@
 # Stage 1 v1.0 · High 02 · Addendum 01
 
-**27 December 2026 UTC · Subscription quota interruption**
+**27 December 2026 UTC · Subscription quota interruption and exploratory analysis**
 
-We adopted and refined this amendment after 15 valid grades and before
+We adopted and refined the recovery rule after 15 valid grades and before
 any further collection. The first edition at commit
 `5f88ac90b02862a4092bbb3a270adb5350697c7d` used diagnostic wording.
 No main trials used that intermediate runner. This edition replaces the
@@ -106,8 +106,74 @@ results, patches and recorded artifacts. Later exports and audits are
 separate. Raw data remain private.
 
 The model `gemini-helium-high`, CLI, tasks, modes, prompts, images, isolation,
-time budgets, grading, analysis, seed 295 and 60/24 controls are unchanged.
+time budgets, grading, registered analyses, seed 295 and 60/24 controls are unchanged.
 Offline simulations exercise unfamiliar error messages, conflicting codes, both
 windows, stop and resume, fresh retries, verifier-only recovery, rejection
 of altered inputs and the two execution IDs. These tests cannot establish
 future provider availability.
+
+## Exploratory share of required hidden checks passed
+
+**27 December 2026 UTC · Decision after viewing the first 15 grades**
+
+We added this descriptive measure after inspecting outcomes in the first
+two complete six-mode blocks and three graded cells of the next block.
+Cell 16 was still ungraded and the other 344 cells had no attempts. Two
+solutions earned full credit and thirteen earned zero. Of the fourteen
+solutions that reached the hidden suite, five passed six of seven required
+checks on the same ticket and still earned zero. We wanted to distinguish
+solutions that missed one required check from those that missed several.
+This observation motivated the analysis only. The recovery decision above
+was separate.
+
+This is a **post hoc, exploratory analysis**. Apply the same rule to all
+360 scheduled cells, including the first 15 grades. Keep the first valid
+grade, `solved`, `reward`, full credit, the scheduled denominator, the five
+primary comparisons and their Holm correction unchanged. The new measure
+has no role in stopping, retrying, selecting submissions or declaring a
+winner.
+
+### Measurement
+
+1. Use the primary trial in the main CSV and its saved verifier evidence.
+   Count each cell at most once. Exclude pilots, calibration, ungraded
+   attempts, intermediate patches and later sensitivity checks. No
+   additional test execution or grading is needed.
+2. Start with the frozen test names for the ticket. Exclude the optional
+   names in its registered `points` map. The 20 tickets contain 165
+   required and 14 optional hidden checks. Count a test once regardless
+   of how many assertions it contains.
+3. For a complete hidden suite, `required_checks_passed` is the number
+   of required checks recorded as `pass` divided by the number of required
+   checks for that ticket. Failures, errors and skips contribute no pass.
+   An observed suite with zero required passes has a measured value of 0.
+4. A visible failure retains its official zero. The hidden suite did not
+   run, so leave the fraction blank. Show visible failures, ungraded cells
+   and pending cells separately. Resolve missing or inconsistent evidence
+   before reporting.
+
+### Reporting
+
+For each mode, average observed fractions within each ticket, then average
+the ticket means with equal weight. The pooled progress summary applies
+the same rule across all modes. Report the number of observed tickets and
+cells alongside each mean.
+
+Compare each mode 2–6 with Baseline and Hooks with Batch. Match on ticket
+and repetition. Subtract the second fraction from the first only where
+both are observed. Average the paired differences within each ticket, then
+give each ticket with a pair equal weight. Report percentage points,
+contributing tickets, matched pairs out of 60 and counts observed only on
+each side or on neither. Leave the difference blank when no pairs match.
+
+A mode can affect whether the visible suite passes. Each comparison may
+therefore cover a different subset of submissions. The fraction describes
+test results and cannot establish how much of a ticket was implemented
+or how serious the remaining defects are. Treat checks on a ticket as
+related observations. Report these results descriptively, without further
+hypothesis tests, and disclose the initial inspection alongside them.
+
+The [offline calculator](../analysis/required_checks.rb) reads the latest
+saved export and prints to standard output. Use the reconciled final
+export for publication. The [instructions](../README.md#exploratory-required-checks)
+cover the aggregate report, paired comparisons and private per-cell CSV.
