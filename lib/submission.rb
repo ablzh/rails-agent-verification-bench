@@ -51,6 +51,8 @@ module VerificationModes
       env = TimedEnvironment.new(environment, @deadline, method(:clock))
       @phases = { "budget_s" => profile.timeout, "intervals" => [], "started_at" => Time.now.utc.iso8601(6) }
       @artifacts = {}
+      preflight = Thread.current[:verification_preflight]
+      @artifacts["preflight.json"] = JSON.generate(preflight) if preflight
       @invoke = ->(prior, &collector) { super(task, env, history: prior, &collector) }
       response = timed(:agent) { @invoke.call(history, &log) }
       response = TimeoutQuota.check(response, task, env.timeout_output, @artifacts, :solver)
@@ -62,6 +64,10 @@ module VerificationModes
         response = after_submission(task, env, response)
       end
       hook_boundary(env, "handoff") if mode_number == 5
+      if mode_number == 6 && @artifacts["critic_initial.patch"]
+        @artifacts["final.patch"] = capture_working_diff(env, task.environment.workdir)
+        @phases["final_sha256"] = Digest::SHA256.hexdigest(@artifacts["final.patch"])
+      end
       @phases["elapsed_s"] = (clock - @start).round(4)
       @artifacts["phases.json"] = JSON.pretty_generate(@phases)
       collect_metadata!(task, env, task.environment.workdir, response, @artifacts)
@@ -77,6 +83,7 @@ module VerificationModes
 
     def revise(task, env, initial, text)
       prior = JSON.parse(initial.raw_result)
+      @phases["initial"] = SessionEvidence.prefix(prior)
       @phases["revision_start"] = prior.fetch("transcript").size
       @revision_prompt = text
       @artifacts["feedback.txt"] = text
@@ -147,7 +154,7 @@ module VerificationModes
       end
       response
     rescue DeadlineExpired
-      @phases["reason"] = "no_time"
+      @phases["reason"] = "no_time" unless @phases["revision"]
       response
     rescue StandardError => e
       @phases["error"] = e.class.name

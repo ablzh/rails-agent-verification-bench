@@ -71,7 +71,7 @@ module ReviewWorkspace
       git ls-files -z --others --ignored --exclude-standard -- tmp log storage |
         xargs -0 -r chown -h solver:solver
       find tmp log storage -user solver -type f -exec chmod u+w {} +
-      find /usr/local/bundle -perm /022 -exec chmod go-w {} +
+      find /usr/local/bundle ! -type l -perm /022 -exec chmod go-w {} +
     SH
     report["tree_sha256"] = tree(env)
     raise "Review project differs from solver" unless report["tree_sha256"] == expected

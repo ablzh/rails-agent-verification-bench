@@ -203,10 +203,15 @@ module Series
     end
   end
 
+  EVIDENCE = %w[agent.result.json agent.log mode_meta.json critic.json critic_session.json critic_initial.patch
+                critic.log revision.log phases.json timeout_quota.json types.json resources.json preflight.json
+                first.patch final.patch feedback.txt delivery.json hooks verify].freeze
+
   def receipt(dir, id)
     receipt = { "trial" => id, "result_sha256" => Digest::SHA256.file("#{dir}/result.json").hexdigest }
     patch = "#{dir}/agent.patch"
     receipt["patch_sha256"] = Digest::SHA256.file(patch).hexdigest if File.file?(patch)
+    receipt["artifacts"] = files(dir, EVIDENCE + %w[hooks/**/* verify/**/* evidence.json checks.json])
     checks = "#{dir}/timeout_quota.json"
     receipt["timeout_quota_sha256"] = Digest::SHA256.file(checks).hexdigest if File.file?(checks)
     receipt
@@ -257,7 +262,7 @@ module Series
   # Observe the pinned Lemans phase boundaries on this task alone.
   module Phases
     def phase_started(name, ...)
-      VerificationModes.phase(name)
+      VerificationModes.phase(name) unless name == :agent
       super
     end
 
@@ -323,11 +328,13 @@ module Series
     control.event(:phase, phase: :saving)
     dir = File.join(path, model, result.id)
     if op == :reverify
-      %w[mode_meta.json critic.json critic_session.json critic_initial.patch revision.log timeout_quota.json hooks verify].each do |name|
+      EVIDENCE.each do |name|
         from = File.join(previous_dir, name)
         to = File.join(dir, name)
         FileUtils.cp_r(from, to) if File.exist?(from) && !File.exist?(to)
       end
+      inputs = EVIDENCE + %w[hooks/**/* verify/**/*]
+      raise RunControl::Failure, "Reverification changed agent evidence" unless files(previous_dir, inputs) == files(dir, inputs)
       raise RunControl::Failure, "Reverification changed patch" unless FileUtils.compare_file("#{previous_dir}/agent.patch", "#{dir}/agent.patch")
     end
     raise RunControl::Failure, "Missing or changed artifact. Inspect the archived attempt." if store.lost?

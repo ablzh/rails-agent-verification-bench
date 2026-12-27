@@ -25,6 +25,22 @@ CheckEnvironment.offline(task) do |solver|
   end
   after = ReviewWorkspace.tree(solver)
   raise unless before != after && patch.bytesize > 128_000
+  ["base", "payload"].each do |fault|
+    CheckEnvironment.offline(task) do |bad|
+      if fault == "payload"
+        def bad.upload(source, dest)
+          super
+          exec!("echo incorrect >> /run/first.patch") if dest == "/run/first.patch"
+        end
+      end
+      begin
+        ReviewWorkspace.prepare(bad, patch, fault == "base" ? "other" : before, after, {})
+        raise "Corrupt review accepted"
+      rescue StandardError => e
+        raise unless e.message.match?(/base differs|sha256sum|checksum|first\.patch/i)
+      end
+    end
+  end
   CheckEnvironment.offline(task) do |critic|
     report = {}
     ReviewWorkspace.prepare(critic, patch, before, after, report)

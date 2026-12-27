@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "delivery"
+require_relative "session_evidence"
 
 module VerificationModes
   module Telemetry
@@ -30,21 +30,18 @@ module VerificationModes
       verify_delivered = complete.reject { |item| item["phase"] == "hook" }.map { |item| item["snapshot_id"] }
       last = verify.last
       edited = last["patch_sha256"] != Digest::SHA256.hexdigest(capture_working_diff(env, workdir)) if last
-      thinking = raw.dig("usage", "thinking_tokens")
-      review = JSON.parse(artifacts.fetch("critic.json", "{}"))
-      if review["usage"]
-        part = review.dig("usage", "thinking_tokens")
-        thinking = thinking + part if thinking && part
-        thinking = nil unless part
-      end
-
+      sessions = [raw]
+      sessions << JSON.parse(artifacts["critic_session.json"]) if artifacts["critic_session.json"]
+      counters = SessionEvidence.summary(sessions)
+      artifacts["resources.json"] = JSON.pretty_generate(counters)
       if mode_number == 3
         coverage = measure_sorbet_coverage(env)
         artifacts["types.json"] = JSON.pretty_generate(coverage)
       end
       artifacts["mode_meta.json"] = JSON.pretty_generate(
         mode_number: mode_number, mode_name: name, task: task.name, stratum: @stratum[:slug],
-        cli_version: raw["version"], models: VerificationModes.models(raw), thinking_tokens: thinking,
+        cli_version: raw["version"], models: VerificationModes.models(raw), thinking_tokens: counters["thinking_tokens"],
+        known_thinking_tokens: counters["known_thinking_tokens"], missing_thinking_sessions: counters["missing_thinking_sessions"],
         installed_skills: installed, skills_read: reads.map { |r| r["skill"] }.uniq, skill_reads: reads,
         tampered_files: tampered, delivered_ids: delivered, verify_delivered_ids: verify_delivered, delivery_unconfirmed: unconfirmed.map { |f| f.values_at("id", "number") },
         blocked_writes: hooks.count { |e| e["event"] == "write_blocked" },

@@ -62,15 +62,20 @@ module VerificationModes
       return initial unless env.remaining.positive?
       report["status"] = "preparation_timeout"
       review_usage = nil
+      setup_at = clock
       VerificationModes.phase(:review_setup)
       Provider.review_sandbox(task) do |other, connect|
         timed_env = TimedEnvironment.new(other, @deadline, method(:clock))
-        timed(:review_setup) do
+        begin
           raise DeadlineExpired unless env.remaining.positive?
           ReviewWorkspace.prepare(other, patch, @review_base, before, report)
           raise DeadlineExpired unless env.remaining.positive?
           connect.call
+        ensure
+          @phases["intervals"] << { "phase" => "review_setup", "start_s" => (setup_at - @start).round(4),
+            "duration_s" => (clock - setup_at).round(4) }
         end
+        raise DeadlineExpired unless env.remaining.positive?
         check = timed(:critic) do
           reviewer.review(task, timed_env, prompt) { |stream| artifacts["critic.log"] = stream.read }
         end
@@ -79,6 +84,7 @@ module VerificationModes
         response = initial.with(usage: initial.usage + review_usage)
         raw = JSON.parse(check.raw_result)
         artifacts["critic_session.json"] = check.raw_result
+        report["prompt_sha256"] = Digest::SHA256.hexdigest(prompt)
         entries = raw.fetch("transcript")
         report.merge!("usage" => raw["usage"], "models" => VerificationModes.models(raw), "cli_version" => raw["version"],
           "tool_calls" => Delivery.sessions(raw).values.sum { |c| c["transcript"].sum { |item| Array(item["tool_calls"]).size } },

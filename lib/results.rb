@@ -46,6 +46,16 @@ module Results
     end
     raise "Inconsistent reward #{dir}" unless data["reward"] == reward
     review = cell["mode_num"] == 6 ? read("#{dir}/critic.json") : {}
+    if inputs.dig("code", "lib/submission.rb")
+      evidence = SessionEvidence.verify_phases!(dir, cell["mode_num"], plan.fetch("model"))
+      timeouts = []
+      timeouts << "solver" if evidence["solver"] == "agent_timeout"
+      timeouts << "critic" if review["status"] == "review_timeout"
+      timeouts << "revision" if evidence["revision"] == "agent_timeout"
+      verify_timeout_checks!(dir, timeouts) unless timeouts.empty?
+      return
+    end
+    # Older frozen series used a tool-free critic and no submission cycle.
     if inputs.dig("code", "lib/timeout_quota.rb")
       phases = []
       phases << "solver" if review["initial_status"] == "agent_timeout" ||
