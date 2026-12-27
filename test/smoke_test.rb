@@ -19,6 +19,7 @@ def assert(cond, msg)
 end
 
 def run_json_hook(script, payload, env = {})
+  payload = { conversationId: "author", rootConversationId: "root" }.merge(payload)
   out, err, status = Open3.capture3(env, "ruby", File.join(ROOT, script), stdin_data: JSON.generate(payload))
   assert(status.success?, "#{script} exited #{status.exitstatus}: #{err}")
   JSON.parse(out)
@@ -66,6 +67,9 @@ Dir.mktmpdir("verify-smoke") do |tmp|
   res = run_json_hook("modes/hooks/pre_tool_use.rb", { toolCall: { name: "edit_file", args: { Path: "/app/test/models/card_test.rb" } }, stepIdx: 3 }, env)
   assert(res["decision"] == "allow", "Expected allow on app test edit, got #{res}")
 
+  res = run_json_hook("modes/hooks/pre_tool_use.rb", { toolCall: { name: "run_command", args: { CommandLine: "bin/verify > /tmp/verification.log" } } }, env)
+  assert(res["decision"] == "allow", "Allowed redirection denied")
+
   # PostToolUse on an untracked new model file captures snapshot and queues diagnostic
   new_model = File.join(repo, "app/models/card.rb")
   File.write(new_model, "class Card < ApplicationRecord; end\n")
@@ -75,23 +79,24 @@ Dir.mktmpdir("verify-smoke") do |tmp|
   assert(res == {}, "PostToolUse must return {}, got #{res}")
 
   # PreInvocation drains pending diagnostic with strict protojson systemMessage
-  res = run_json_hook("modes/hooks/pre_invocation.rb", { invocationNum: 5 }, env)
+  res = run_json_hook("modes/hooks/pre_invocation.rb", { invocationNum: 5, cwd: repo }, env)
   msg = res.dig("injectSteps", 0, "systemMessage", "systemMessage")
   assert(msg&.include?("Rails/UniqueValidationWithoutIndex") && msg.include?("diag-"), "Missing injected diagnostic: #{res}")
 
   # Second PreInvocation must not double-deliver
-  res2 = run_json_hook("modes/hooks/pre_invocation.rb", { invocationNum: 6 }, env)
+  res2 = run_json_hook("modes/hooks/pre_invocation.rb", { invocationNum: 6, cwd: repo }, env)
   assert(res2 == {}, "Expected empty second PreInvocation, got #{res2}")
 
   # Hang guard kills slow checker cleanly
   timeout_env = env.merge("HOOK_CMD_TIMEOUT" => "1", "HOOK_CHECK_CMD_OVERRIDE" => "sleep 5")
+  File.write(new_model, "class Card < ApplicationRecord; end # edited\n")
   run_json_hook("modes/hooks/post_tool_use.rb", { toolCall: { name: "edit_file", args: { Path: new_model } }, stepIdx: 7, cwd: repo }, timeout_env)
 
   events = File.readlines(File.join(log_dir, "events.jsonl")).map { |l| JSON.parse(l) }
   types = events.map { |e| e["event"] }
   assert(types.include?("write_blocked"), "Missing write_blocked event")
   gen = events.find { |e| e["event"] == "diagnostic_generated" }
-  del = events.find { |e| e["event"] == "diagnostic_delivered" }
+  del = events.find { |e| e["event"] == "diagnostic_sent" }
   assert(gen && del && gen["diag_id"] == del["diag_id"], "Diagnostic ID mismatch between generated and delivered")
   assert(File.read(gen["snapshot_path"]).include?("class Card"), "Snapshot missing untracked app/models/card.rb")
   assert(types.include?("hook_timeout"), "Missing hook_timeout event")

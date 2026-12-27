@@ -133,12 +133,9 @@ module VerificationModes
           chmod 700 /opt/verify/checks/bin_verify
           ruby -rjson -e 'path = "/opt/verify/baseline.json"; File.write(path, JSON.generate(JSON.parse(File.read(path)).except("sorbet")))'
         SH
-        if mode_number == 5
-          env.exec!("mkdir -p #{Shellwords.escape("#{workdir}/.agents")}")
-          upload_and_track(env, File.join(ROOT, "modes/hooks/hooks.json"), "#{workdir}/.agents/hooks.json", installed_hashes)
-        else
-          env.exec!("rm -rf /opt/verify/hooks")
-        end
+        policy = mode_number == 5 ? "hooks.json" : "guard.json"
+        env.exec!("mkdir -p #{Shellwords.escape("#{workdir}/.agents")}")
+        upload_and_track(env, File.join(ROOT, "modes/hooks", policy), "#{workdir}/.agents/hooks.json", installed_hashes)
       end
 
       %w[.rubocop.yml .rubocop_todo.yml config/brakeman.ignore .database_consistency.yml .archspec.rb saas/AGENTS.md].each do |rel|
@@ -170,6 +167,27 @@ module VerificationModes
         for i in {1..50}; do test -S /run/record-verification.sock && exit 0; sleep 0.05; done
         exit 1
       SH
+      if [4, 5].include?(mode_number)
+        # Sticky, root-owned directories let the solver create and replace its
+        # own files but protect installed configuration against rename and unlink.
+        env.exec!(<<~SH)
+          set -eu
+          for path in . .agents config bin; do
+            chown root:root "$path"
+            chmod 1777 "$path"
+          done
+          for path in .agents/hooks.json AGENTS.md .rubocop.yml .rubocop_todo.yml config/brakeman.ignore .database_consistency.yml .archspec.rb; do
+            if test -f "$path"; then chown root:root "$path"; chmod 444 "$path"; fi
+          done
+          git config --system --add safe.directory /app
+        SH
+        hook_boundary(env, "initialize_workspace") if mode_number == 5
+      end
+    end
+
+    def hook_boundary(env, stage)
+      command = "ruby /opt/verify/hooks/#{stage}.rb"
+      env.exec!("echo '{}' | (#{Provider.run_as_solver("/home/solver", command)})")
     end
 
     def install_bin_verify(env, workdir, verify_mode, installed_hashes)
@@ -181,8 +199,9 @@ module VerificationModes
         export VERIFY_SNAPSHOT_DIR=#{SNAP_DIR}
         exec ruby /opt/verify/checks/bin_verify
       SH
+      env.exec!("test ! -L bin && test ! -e bin/verify && test ! -L bin/verify") if verify_mode == "batch"
       write_remote_file(env, "#{workdir}/bin/verify", wrapper)
-      env.exec!("chmod 755 #{Shellwords.escape("#{workdir}/bin/verify")}")
+      env.exec!("chown root:root bin/verify && chmod 755 #{Shellwords.escape("#{workdir}/bin/verify")}")
       installed_hashes["#{workdir}/bin/verify"] = Digest::SHA256.hexdigest(wrapper)
     end
 

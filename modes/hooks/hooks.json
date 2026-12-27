@@ -28,6 +28,13 @@
       {
         "type": "command",
         "command": "ruby /opt/verify/hooks/pre_invocation.rb",
+        "timeout": 60
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "ruby /opt/verify/hooks/stop.rb",
         "timeout": 10
       }
     ]

@@ -10,7 +10,7 @@ module VerificationModes
         path.delete_prefix("#{workdir}/") if remote_sha256(env, path) != sha
       end
       download_dir_artifacts(env, SNAP_DIR, "verify", artifacts) if [3, 4, 5].include?(mode_number)
-      download_dir_artifacts(env, HOOK_DIR, "hooks", artifacts) if mode_number == 5
+      download_dir_artifacts(env, HOOK_DIR, "hooks", artifacts) if [4, 5].include?(mode_number)
       verify = read_events(artifacts, "verify")
       hooks = read_events(artifacts, "hooks")
       installed = mode_number == 2 ? @stratum[:skills] : []

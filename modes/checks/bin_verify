@@ -4,6 +4,7 @@
 require_relative "findings"
 require_relative "feedback"
 require_relative "recorder"
+require_relative "database_state"
 require "securerandom"
 require "time"
 
@@ -15,14 +16,19 @@ when "batch" then %w[database_consistency archspec rubocop_rails brakeman]
 else abort "Invalid verification mode"
 end
 overrides = File.file?("/run/verification-base") ? {} : JSON.parse(ENV.fetch("VERIFY_CMD_OVERRIDE", "{}"))
+started_at = Time.now.utc.iso8601(6)
 patch = Recorder.snapshot
+state = DatabaseState.read
+inputs = mode == "sorbet" && !overrides["sorbet"] ? TypeCheck.declarations : nil
 id = "verify-#{SecureRandom.hex(10)}"
-results = names.map { |name| Findings.run(name, override: overrides[name]) }
+results = names.map { |name| Findings.run(name, override: overrides[name]).merge("scope" => "project") }
 failed = results.reject { |r| r["ok"] }.map { |r| r["checker"] }
 stage = ARGV.first == "--report" && %w[first final].include?(ARGV[1]) ? ARGV[1] : "manual"
-event = { event: "bin_verify", phase: stage, mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
+baseline = "/opt/verify/baseline.json"
+unchanged = patch == Recorder.snapshot && state == DatabaseState.read && (!inputs || inputs == TypeCheck.declarations)
+event = { event: "bin_verify", started_at:, database: state, baseline_sha256: (Digest::SHA256.file(baseline).hexdigest if File.file?(baseline)), phase: stage, mode: mode, timestamp: Time.now.utc.iso8601, snapshot_id: id,
           ok: failed.empty?, failed_checkers: failed, checkers: results, patch_sha256: Digest::SHA256.hexdigest(patch),
-          unchanged_during_check: patch == Recorder.snapshot }
+          unchanged_during_check: unchanged }
 Recorder.emit("verify", event, dir: dir, patch: patch, id: id)
 if stage != "manual"
   puts JSON.generate(event)

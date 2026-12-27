@@ -25,6 +25,7 @@ def hook(env, name, data)
   JSON.parse(succeed(env, cmd))
 end
 
+batch_reports = {}
 modes.each do |n|
   CheckEnvironment.offline(task) do |env|
     agent = VerificationModes.const_get("Mode#{n}Agent").new(profile: config.agent, model: VerificationModes::RUNTIME.fetch("model"))
@@ -47,8 +48,30 @@ modes.each do |n|
       raise coverage.inspect unless coverage["typed_true_or_above"] == 1
       succeed(env, "rm app/models/probe.rb")
       puts "Sorbet 7002, unseeded association absent, coverage OK"
-    when 4
-      succeed(env, "bin/verify")
+    when 4, 5
+      succeed(env, "test ! -e bin/verify && test ! -r /opt/verify/checks/bin_verify && test ! -w .agents/hooks.json && test ! -w AGENTS.md")
+      cmd = %q{printf 'class Probe; def unused(param); 1; end; end\n' >app/models/probe.rb}
+      payload = { conversationId: "worker", rootConversationId: "root", stepIdx: 1, cwd: "/tmp",
+        toolCall: { name: "run_command", id: "probe", args: { CommandLine: cmd } } }
+      denied = hook(env, "pre_tool_use", payload.merge(toolCall: { name: "write_file", args: { Path: "/app/AGENTS.md" } }))
+      raise "Hook did not block" unless denied["decision"] == "deny"
+      unless n == 4
+        hook(env, "pre_tool_use", payload)
+        succeed(env, cmd)
+        hook(env, "post_tool_use", payload)
+        raise unless hook(env, "pre_invocation", conversationId: "root", rootConversationId: "root").empty?
+        injection = hook(env, "pre_invocation", invocationNum: 2, conversationId: "worker", rootConversationId: "root")
+        events = env.exec!("cat /run/verify-hooks/events.jsonl").output.lines.map { |line| JSON.parse(line) }
+        generated = events.find { |r| r["event"] == "diagnostic_generated" }
+        raise events.map { |e| e.slice("event","error","deferred") }.inspect unless generated &&
+          injection.to_s.include?(generated["diag_id"]) && generated["checkers"].size == 4 &&
+          generated["checkers"].all? { |c| !c["error"] }
+        succeed(env, "rm app/models/probe.rb")
+        puts "Shell edit, protected paths, author, snapshot and injection OK"
+      end
+      agent.send(:install_bin_verify, env, "/app", "batch", {})
+      env.exec!("chmod 755 /opt/verify/checks/bin_verify")
+      succeed(env, "bin/verify > /tmp/verification.log && grep -q PASS /tmp/verification.log")
       succeed(env, <<~SH)
         cat >app/models/probe.rb <<'RUBY'
         class Probe < ApplicationRecord
@@ -70,27 +93,8 @@ modes.each do |n|
       puts event["checkers"].to_h { |r| [r["checker"], r["error"] || r["findings"].map { |f| f["rule"] }.uniq] }.inspect
       raise "Positive batch controls missed" unless !failed.success? && event["checkers"].size == 4 &&
         event["checkers"].all? { |r| !r["error"] && r["findings"].any? }
+      batch_reports[n] = event["checkers"].to_h { |r| [r["checker"], r["findings"].map(&:to_s).sort] }
       succeed(env, "rm app/models/probe.rb app/controllers/probes_controller.rb")
-    when 5
-      # agy can invoke a hook outside /app even when its tool edits /app.
-      %w[app/models/card.rb config/routes.rb].each do |rel|
-        hook(env, "post_tool_use", stepIdx: 10, cwd: "/tmp", toolCall: { name: "edit_file", args: { Path: "/app/#{rel}" } })
-        row = JSON.parse(env.exec!("tail -1 /run/verify-hooks/events.jsonl").output)
-        raise "Unexpected existing offense on #{rel}: #{row["event"]}" unless row["event"] == "hook_clean"
-      end
-      denied = hook(env, "pre_tool_use", toolCall: { name: "write_file", args: { Path: "/app/AGENTS.md" } })
-      raise "Hook did not block" unless denied["decision"] == "deny"
-      cmd = %q{printf 'class Probe; def unused(param); 1; end; end\n' >app/models/probe.rb}
-      payload = { stepIdx: 1, cwd: "/app", toolCall: { name: "run_command", args: { CommandLine: cmd } } }
-      hook(env, "pre_tool_use", payload)
-      succeed(env, cmd)
-      hook(env, "post_tool_use", payload)
-      injection = hook(env, "pre_invocation", invocationNum: 2)
-      events = env.exec!("cat /run/verify-hooks/events.jsonl").output.lines.map { |line| JSON.parse(line) }
-      generated = events.find { |r| r["event"] == "diagnostic_generated" }
-      raise events.inspect unless generated && injection.to_s.include?(generated["diag_id"]) && generated.fetch("findings").all? { |f| f["evidence"] }
-      succeed(env, "rm app/models/probe.rb")
-      puts "shell edit, block, snapshot and diagnostic injection OK"
     when 6
       succeed(env, "echo proof >proof.rb && git add proof.rb && git -c user.email=x@y -c user.name=x commit -qm test")
       diff = agent.send(:capture_working_diff, env, "/app")
@@ -109,4 +113,8 @@ modes.each do |n|
     raise "Unexpected final diff #{cleaned.bytesize} bytes" unless cleaned.empty?
     puts "mode #{n} clean handoff OK"
   end
+end
+if batch_reports.size == 2
+  raise "Batch/Hook full reports differ" unless batch_reports[4] == batch_reports[5]
+  puts "Identical full checks for the same submission in Batch and Hooks"
 end

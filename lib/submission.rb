@@ -61,6 +61,7 @@ module VerificationModes
       elsif (3..5).cover?(mode_number)
         response = after_submission(task, env, response)
       end
+      hook_boundary(env, "handoff") if mode_number == 5
       @phases["elapsed_s"] = (clock - @start).round(4)
       @artifacts["phases.json"] = JSON.pretty_generate(@phases)
       collect_metadata!(task, env, task.environment.workdir, response, @artifacts)
@@ -114,6 +115,7 @@ module VerificationModes
         install_bin_verify(env, workdir, "batch", @hashes)
         env.exec!("chmod 755 /opt/verify/checks/bin_verify")
       end
+      hook_boundary(env, "handoff") if mode_number == 5
       check = full_check(env, "first", patch)
       if !check
         @phases["reason"] = "check_timeout"
