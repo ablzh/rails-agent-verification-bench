@@ -41,7 +41,11 @@ raise "A zero balance alone cannot justify a retry" if Series.quota_error?(resul
 raise "Lost usage" unless silent.usage.steps == 1
 puts "Silent timeout with an empty weekly window stopped before grading"
 
-["Model quota exceeded", JSON.generate(event: "error", error: { message: "Quota exhausted" }),
+rejection = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h40m20s."
+diagnostic = JSON.generate(short_error: rejection, status: "RESOURCE_EXHAUSTED", error_code: 429, code_kind: "http")
+final = JSON.generate(event: "result", result: { status: "ERROR", error: rejection })
+["Model quota exceeded", "Individual quota reached.", diagnostic, final,
+ JSON.generate(event: "error", error: { message: "Quota exhausted" }),
  JSON.generate(event: "error", code: "QUOTA_EXCEEDED")].each do |signal|
   [[0, 40], [40, 0], [0, 0]].each do |windows|
     failure = simulate(remaining: windows, diagnostics: [signal])
@@ -69,6 +73,10 @@ end
   check_hold(remaining: [3, 12], diagnostics: [signal])
 end
 check_hold(remaining: [0, 5], diagnostics: ["HTTP 429"])
+check_hold(remaining: [5, 15], diagnostics: [diagnostic, final])
+check_hold(remaining: [0, 5], diagnostics: [diagnostic.sub(rejection, "Too many requests")])
+check_hold(remaining: [0, 5], diagnostics: [JSON.generate(event: "message", short_error: rejection, error_code: 429, status: "RESOURCE_EXHAUSTED")])
+check_hold(remaining: [0, 5], diagnostics: [JSON.generate(event: "result", result: { status: "SUCCESS", response: rejection })])
 check_hold(remaining: [5, 15], reset_in: -1)
 check_hold(remaining: ["unknown", 25], diagnostics: ["Model quota exceeded"])
 puts "Unknown readings, crossed reset, conflicting signals and generic throttling stop without a retry"

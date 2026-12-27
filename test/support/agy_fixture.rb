@@ -103,8 +103,10 @@ class InMemoryRunner
       return Receipt.new(lines.join("\n"), timeout, 124)
     end
     if Thread.current[:reply] == :"quota_#{kind}"
-      lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR", usage: usage, error: "Model quota exceeded" })
-      return Receipt.new(lines.join("\n"), 60, 1)
+      error = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h40m20s."
+      lines << JSON.generate(short_error: error, error_code: 429, status: "RESOURCE_EXHAUSTED", code_kind: "http")
+      lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR", usage: usage, error: })
+      return Receipt.new(lines.join("\n"), 60, 3)
     end
     if kind == :critic && Thread.current[:reply] == :broken_review
       lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR",

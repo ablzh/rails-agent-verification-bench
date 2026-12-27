@@ -92,7 +92,10 @@ _, _, late = simulate_review(profile, task, 5370, :timeout)
 raise unless late.last == [:critic, 30]
 %i[quota_initial quota_critic quota_revision].each do |reply|
   result, report, calls = simulate_review(profile, task, 600, reply)
-  raise report.inspect unless result.error? && result.error.match?(/quota exceeded/i)
+  raise "Lost quota diagnostic" unless result.error? && result.error.include?("Individual quota reached.")
+  saved = { "outcome" => JSON.parse(JSON.generate(result.outcome.as_json)) }
+  raise "Wrong retry classification" unless Series.action(saved, 1, 3) == :quota
+  raise "Continued after rejection" unless calls.last.first == reply.to_s.delete_prefix("quota_").to_sym
 end
 puts "Full shared deadline, preparation, partial review, quota, isolated verdict and single return passed"
 

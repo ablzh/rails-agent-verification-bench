@@ -18,6 +18,21 @@ def outcome(name, detail = nil, scored: false)
   { "outcome" => { "name" => name, "detail" => detail, "scored" => scored } }
 end
 raise unless Series.action(outcome("agent_error", "model quota exceeded"), 1, 3) == :quota
+reached = "antigravity: no successful result (exit 3): Individual quota reached. " \
+  "Please upgrade your subscription to increase your limits. Resets in 2h40m20s. (response may be truncated)"
+[reached, "Critic unavailable: #{reached}", "Individual quota reached.", "Quota limit reached!",
+ "Model quota has been reached", "You've reached your quota limit.", "QUOTA_EXCEEDED",
+ "You have exhausted your quota for this model."].each do |detail|
+  raise "Missed explicit rejection" unless Series.action(outcome("agent_error", detail), 1, 3) == :quota
+  refused(/after 4 attempts/) { Series.action(outcome("agent_error", detail), 4, 3) }
+end
+["quota reached 80%", "quota not reached", "not reached your quota", "quota reached threshold",
+ "disk quota reached", "tool output: Individual quota reached.", "quota refresh failed"].each do |detail|
+  refused(/Unresolved/) { Series.action(outcome("agent_error", detail), 1, 3) }
+end
+raise unless Series.action(outcome("completed", reached, scored: true), 1, 3) == :done
+raise unless Series.action(outcome("verifier_error", reached), 1, 3) == :reverify
+refused(/Unresolved/) { Series.action(outcome("environment_error", reached), 1, 3) }
 refused(/Unresolved/) { Series.action(outcome("agent_error", "model quota exceeded"), 4, 3) }
 refused(/Unresolved/) { Series.action(outcome("agent_error", "connection lost"), 1, 3) }
 raise unless Series.action(outcome("verifier_error"), 1, 3) == :reverify

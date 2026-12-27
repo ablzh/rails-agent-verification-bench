@@ -6,8 +6,27 @@ module VerificationModes
   module TimeoutQuota
     AMBIGUOUS = "Ambiguous quota at agent timeout"
     THROTTLE = /\b(?:quota(?:_\w+)?|429|resource_exhausted|rate[ _-]?limit\w*|too many requests)\b/i
-    REJECTION_LINE = /\A(?:error:\s*)?(?:model )?#{Provider::QUOTA_REJECTION}[.!]?\z/i
     module_function
+
+    # agy 1.6.4 can emit a standalone HTTP diagnostic immediately before
+    # its failed result. Never search a response, prompt or tool payload.
+    def diagnostics(event)
+      return [] unless event.is_a?(Hash)
+      case event["event"]
+      when "error", "warning", "retry"
+        error = event["error"]
+        fields = event.values_at("message", "code", "status", "short_error", "error_code")
+        fields + (error.is_a?(Hash) ? error.values_at("message", "code", "status") : [error])
+      when "result"
+        result = event["result"]
+        result.is_a?(Hash) && result["status"] == "ERROR" ? [result["error"]] : []
+      when nil
+        return [] unless event["code_kind"] == "http" && event["error_code"] == 429
+        [event["short_error"], event["status"], 429]
+      else
+        []
+      end
+    end
 
     # A timed-out CLI can leave diagnostics outside its JSON stream. Limit
     # attribution to this invocation and never search the agent's transcript.
@@ -18,14 +37,9 @@ module VerificationModes
         # Docker merges stderr and stdout. Inspect any diagnostic outside
         # the JSON object, even on lines shared with a non-error event.
         plain = event ? line.sub(/\{".*\}/, "") : line
-        return :explicit if plain.strip.match?(REJECTION_LINE)
+        return :explicit if Provider::QUOTA_REJECTION.match?(plain)
         signal = :uncertain if THROTTLE.match?(plain)
-        next unless event && %w[error warning retry].include?(event["event"])
-
-        error = event["error"]
-        fields = event.values_at("message", "code", "status")
-        fields.concat(error.is_a?(Hash) ? error.values_at("message", "code", "status") : [error])
-        messages = fields.filter_map { |value| value.to_s if value.is_a?(String) || value.is_a?(Integer) }
+        messages = diagnostics(event).filter_map { |v| v.to_s if v.is_a?(String) || v.is_a?(Integer) }
         return :explicit if messages.any? { |s| Provider::QUOTA_REJECTION.match?(s) }
         signal = :uncertain if messages.any? { |s| THROTTLE.match?(s) }
       end
