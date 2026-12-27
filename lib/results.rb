@@ -5,6 +5,7 @@ require "digest"
 require "fileutils"
 require "json"
 require_relative "process_metrics"
+require_relative "quota_continuation"
 
 # One row per scheduled cell, including a missing measurement. Individual attempts
 # remain in immutable, sequentially numbered subdirectories.
@@ -122,7 +123,7 @@ module Results
           data["task_digest"] == frozen.fetch("tasks").fetch(cell["task"])
         base = File.expand_path("../..", File.dirname(path))
         attempt = read("#{base}/attempt.json")
-        expected = frozen.fetch("series")
+        expected = QuotaContinuation.execution_series(plan, cell, File.basename(base))
         raise "Attempt does not belong to this series: #{path}" unless attempt["series"] == expected &&
           cell.all? { |key, value| attempt[key] == value }
       end
@@ -160,7 +161,7 @@ module Results
     phases = Array(result["phases"]).to_h { |p| p.values_at("name", "duration") }
     usage = result["usage"] || {}
     coverage = meta["sorbet_coverage"] || {}
-    execution = plan.dig("inputs", "series") if dir
+    execution = QuotaContinuation.execution_series(plan, cell, File.basename(File.expand_path("../..", dir))) if dir
     {
       cell_id: cell["cell_id"], scope: plan["pilot"] ? "pilot" : "main", series: plan.dig("inputs", "series"),
       task_id: cell["task"], mode_number: cell["mode_num"], run_index: cell["rep"],

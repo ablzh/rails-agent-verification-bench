@@ -30,6 +30,56 @@ def attempts = CSV.read("work/high-02/runs-attempts.csv", headers: true)
 def plan = JSON.parse(File.read("work/high-02/schedule.json"))
 
 sandbox do
+  # Stop at the first post-rejection probe, before attempt 002 is reserved.
+  out = cli("--main", "--limit", "16", fast: true, ok: false,
+    outcomes: ["completed"] * 15 + ["individual_quota"], quota: [[6, 39]] * 16 + [["unknown", 38]])
+  raise "Unexpected boundary" unless attempts.size == 16 && records.count("grade") == 15 &&
+    out.include?("quota or preflight unavailable") && attempts[15]["scored"] == "false"
+  schedule = "work/high-02/schedule.json"
+  root = "work/high-02/matrix-runs"
+  snapshot = -> { Dir["#{root}/**/*"].select { |p| File.file?(p) }.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] } }
+  original = snapshot.call
+  first = rows.take(15).map(&:to_h)
+  registered = File.binread(schedule)
+  cell = plan["cells"].fetch(15)
+  raise unless cell["cell_id"] == "r1__ft-active-storage-tracking__mode2-skills"
+  require_relative "../lib/quota_continuation"
+  registration = { schedule_sha256: Digest::SHA256.hexdigest(registered),
+    evidence_sha256: QuotaContinuation.evidence_sha256(plan, root), continuation_series: "amended" }
+  options = { fast: true, series: "amended", amendment: registration }
+  cli("--main", "--limit", "1", **options, series: "unregistered", ok: false)
+  cli("--export-only", **options, series: "fixed", ok: false)
+  File.write(schedule, registered + "\n")
+  cli("--main", "--limit", "1", **options, ok: false)
+  File.binwrite(schedule, registered)
+  path = Dir["#{root}/**/attempt.json"].first
+  saved = File.binread(path)
+  File.write(path, saved + "\n")
+  cli("--main", "--limit", "1", **options, ok: false)
+  File.binwrite(path, saved)
+  raise "Touched provider on failed validation" unless records.count("quota") == 17
+  preview = cli("--dry-run", "--no-quota-check", **options)
+  raise preview unless preview.include?("done=15 | pending=345") && preview.include?("2 (quota)")
+  cli("--main", "--limit", "1", **options, quota: [[0, 39], [99, 39]])
+  retry_row = attempts[16]
+  raise "Incorrect restart" unless retry_row["cell_id"] == cell["cell_id"] && retry_row["action"] == "quota" &&
+    retry_row["attempt"] == "attempt-002" && retry_row["scored"] == "true" &&
+    attempts[15]["input_tokens"] == "100" && attempts[15]["scored"] == "false" &&
+    records.count("solve") == 17 && records.count("grade") == 16 && records.count("quota") == 19
+  metadata = Dir["#{root}/**/attempt-002/attempt.json"].fetch(0)
+  raise unless JSON.parse(File.read(metadata))["parent_trial"] == attempts[15]["trial"]
+  cli("--main", "--limit", "1", **options)
+  cli("--export-only", **options)
+  raise "Changed history" unless rows.take(15).map(&:to_h) == first && File.binread(schedule) == registered &&
+    snapshot.call.slice(*original.keys) == original && attempts["execution_series"] == ["fixed"] * 16 + ["amended"] * 2 &&
+    rows["series"].uniq == ["fixed"] && rows["execution_series"].take(17) == ["fixed"] * 15 + ["amended"] * 2 &&
+    attempts[17]["cell_id"] == plan["cells"][16]["cell_id"] && records.count("grade") == 17
+  File.write(metadata, File.read(metadata).sub("amended", "fixed"))
+  cli("--export-only", **options, ok: false)
+  puts "Exact amendment boundary, quota wait, clean retry, both execution IDs and subsequent resume passed"
+end
+
+sandbox do
   FileUtils.mkdir_p("work/matrix-runs")
   File.write("work/schedule.json", "archived")
   File.write("work/runs.csv", "archived")

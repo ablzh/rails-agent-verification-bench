@@ -103,7 +103,8 @@ module Series
   def bind!(plan, path, config, dir)
     current = inputs(config, plan)
     if plan.key?("inputs")
-      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless plan.fetch("inputs") == current
+      QuotaContinuation.verify!(plan, path, dir)
+      raise RunControl::Failure, "Series inputs changed, do not mix runs" unless QuotaContinuation.matching_inputs?(plan, current)
     else
       raise RunControl::Failure, "Existing runs are not bound to this schedule" if File.directory?(dir) && !Dir.empty?(dir)
       plan["inputs"] = current
@@ -288,7 +289,13 @@ module Series
       return unless op == :reverify || preflight
       return if control.stopping?
       current = inputs(config, plan)
-      raise RunControl::Failure, "Series inputs changed while waiting" unless plan.fetch("inputs") == current
+      raise RunControl::Failure, "Series inputs changed while waiting" unless QuotaContinuation.matching_inputs?(plan, current)
+      if op == :quota && QuotaContinuation.registered?(plan)
+        QuotaContinuation.verify!(plan, options.fetch(:schedule), options.fetch(:runs_dir))
+        receipt_path = File.expand_path("../../saved.json", previous_dir)
+        raise RunControl::Failure, "Quota evidence changed while waiting" unless
+          Results.read(receipt_path) == receipt(previous_dir, previous.fetch("trial"))
+      end
       path = File.join(base, format("attempt-%03d", number))
       reserved = control.reserve do
         FileUtils.mkdir_p(base)

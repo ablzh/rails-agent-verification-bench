@@ -121,7 +121,8 @@ module StorageSensitivity
     raise "Wrong or changed v1.0 inputs" unless !plan["pilot"] && plan["model"] == Series::MODEL &&
       plan["model"] == manifest.fetch("model") &&
       plan.fetch("cells").size == 360 && plan.dig("inputs", "series") == manifest.fetch("series") &&
-      plan.fetch("inputs") == Series.inputs(config, plan)
+      QuotaContinuation.matching_inputs?(plan, Series.inputs(config, plan))
+    QuotaContinuation.verify!(plan, schedule, "#{WORK}/matrix-runs")
     tasks = config.tasks.to_h { |task| [task.name, task] }
     preflight = lambda do |name|
       image = tasks.fetch(name).environment_image.name

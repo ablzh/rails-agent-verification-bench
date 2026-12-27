@@ -9,6 +9,12 @@ require_relative "../../lib/series"
 RunControl.send(:remove_const, :CAFFEINATE)
 RunControl.const_set(:CAFFEINATE, "/nonexistent")
 SIM = JSON.parse(File.read("simulation.json"))
+if SIM["amendment"]
+  # Only this temporary fixture uses synthetic schedule and execution IDs.
+  QuotaContinuation.send(:remove_const, :ORIGINAL)
+  QuotaContinuation.const_set(:ORIGINAL, "fixed")
+  QuotaContinuation.define_singleton_method(:registration) { SIM.fetch("amendment") }
+end
 MODEL = VerificationModes::RUNTIME.fetch("model")
 TASKS = VerificationModes::STRATA.values.flat_map { |s| s["tasks"].map { |t| t["id"] } }
 def trace(value)
@@ -138,6 +144,9 @@ class Lemans::Trial
         return result.failed!(:agent_error, response.error, usage:) if response.error?
       end
       case kind
+      when "individual_quota"
+        detail = "antigravity: no successful result (exit 3): Individual quota reached. Resets in 2h40m20s."
+        return result.failed!(:agent_error, detail, usage:)
       when "quota", "uncertain"
         detail = kind == "quota" ? "model quota exceeded" : "HTTP 429 SECRET"
         return result.failed!(:agent_error, detail, usage:)
