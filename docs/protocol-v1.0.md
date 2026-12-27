@@ -1,97 +1,230 @@
-# Which verification tools help a Rails coding agent?
+# Which verification workflows help a Rails coding agent?
 
-**Experiment protocol v1.0 · Stage 1**
+**Stage 1 · Protocol v1.0 · High 02**
 
-Which checks help an agent solve more Rails tickets? We will give one agent
-20 tickets under six verification workflows. We will measure how often it
-solves each ticket, which checks it uses and how much time and how many
-tokens it spends per confirmed solution.
+The unit of assignment is one ticket, one verification mode and one repetition.
+We will run **20 Fizzy tickets × 6 modes × 3 repetitions**. We will use all
+360 scheduled cells from a fresh series. The [machine-readable registration](protocol-v1.0.json)
+binds the design, the model, the planned order and the control sample.
 
-We revised and froze **v1.0 on 27 December 2026 UTC, before any of the
-360 main trials began**. The [manifest](protocol-v1.0.json) records the exact
-time, source revision and series identifier. The [research plan](research-plan.md)
-and [operating instructions](../README.md#main-study) accompany this protocol.
+## Why register a fresh series?
 
-### Pre-trial revision record
+The [previous series](protocol-v1.0-addendum-02.md) reached seven graded cells
+and one interrupted attempt. We inspected that evidence, earlier pilots,
+calibration and offline probes. Known limitations included a possible
+migration rollback risk, Selenium timing failures, a UUID ordering failure
+and a simulated timeout during quota exhaustion. This revision responds to observations made
+after seeing preliminary work on the same tickets. The study is prospective
+for the new runs, with prior exposure to the task set.
 
-The first freeze was on 22 December 2026 at 23:51:56 UTC. The original
-protocol is preserved at Git commit `b04d33b17c5bcc27658e6a6ddbebed23af825a4d`
-and the original storage supplement at `17197c07895ecf71222d3d06d5124ff89d3ff80a`.
-The local backup tags are `protocol-v1.0-original` and
-`protocol-v1.0-before-revision`, respectively.
+- A type report contained 11 diagnostics. Only six were visible in the
+  conversation. A header or a record of sending the report overstated delivery.
+- Removing a type directive could make ten diagnostics disappear. Counting
+  source comments alone also missed the difference between a declared and
+  effective checking level.
+- A repeated warning and an unrelated warning from the same tool could
+  distort apparent fix rates. Multiple authors could share a queue.
+  Earlier Batch and Hooks differed in when and how much they checked.
+- A critic prompt containing an implementation diff could be altered in
+  transport, including text containing a Unicode private-use character.
+  A local, verified copy lets the critic inspect the entire implementation.
+- Some child sessions lacked reasoning counters despite a numeric parent
+  value. We retain known amounts and report partial coverage.
 
-Before this revision we had seen technical pilots and calibration data,
-including a possible migration rollback risk, browser timing failures and a
-storage cursor failure. We had seen no main patch, grade or mode comparison.
-We exclude every pilot and calibration result from the main estimates.
+All preliminary attempts remain in their original archive. Neither their
+scores nor the pilot enter the new sample. The historical exception for
+attempt eight does not apply. The tag `protocol-v1.0` and its addenda retain
+their original meaning. The new registration uses `protocol-v1.0-high-02`.
 
-We removed the second browser grade and agreement requirement to follow the
-[upstream grading procedure](https://github.com/rails/ai-evals/blob/5d79e25c7493e3518949c0dfbdd8f9d0ff8dca3f/methodology.md#grading)
-more closely. Requiring another pass could withhold a valid success after a
-timing failure. We also removed duplicate audit work described below.
-At that revision the task order, prompts, tool assignments, model, budgets,
-grader, images, statistical comparisons and control sample stayed fixed. The changed harness
-has its own series identifier. All earlier evidence keeps its original identity.
+## Assignment and execution
 
-Later on 24 December, still at **0 of 360**, a simulated CLI stall showed
-that a request blocked by quota could reach the deadline without a final
-error and leave a partial patch eligible for grading. We added the timeout
-rule below before collecting data. The simulation establishes a failure
-path in the runner. It cannot tell us how often the service stalls.
-The previous registration at `45dfa9c7bd3af950133122fd52eb3cd546196502`
-is preserved under `protocol-v1.0-before-timeout`, together with its original
-checksums. The trial order, budgets, grading criteria and statistical
-comparisons remain unchanged.
+We keep the [20 Stage 2 tasks](../modes/strata.yml), the pinned Fizzy tree,
+visible suite, hidden checks and grading rules. Seed 295 initializes one
+Ruby random generator. In each repetition we shuffle the tickets, then
+shuffle the six modes within each ticket. This limits systematic differences
+in execution dates. Each ticket contributes three observations per mode.
+We run one cell at a time and keep the order on resume.
 
-### Model selection before the first trial
+All model calls use **`gemini-helium-high`** through **Antigravity CLI 1.6.4**
+on Linux ARM64 and the pinned Lemans adapter. We selected High, the
+[documented default thinking level for Helium](https://antigravity.google/docs/models/#gemini-helium),
+to compare verification modes at one fixed setting. This study does not
+estimate an effort effect. The [manifest](../versions.yml) pins both archive
+digests and the executable digest. We check the installed version and binary
+around use and verify the response model across the solver, reviewer, resumed
+conversation and recorded children. A stable identifier cannot verify
+unchanged model weights at the provider.
 
-On 24 December 2026, before any main trial, we replaced Extra High with
-**Gemini Helium High**. The preceding registration at
-`dd3cf11d9ed5557ee3711112f12ad55630b6cdcb` is preserved under
-`protocol-v1.0-before-high`. It includes the earlier correction to the
-replication checksum. The initial published registration is available
-under `protocol-v1.0-original`.
+Each attempt starts in a fresh environment. Setup, grading and audit have
+no model access. The agent phase uses a host allowlist, a dedicated user,
+subscription credentials and `useG1Credits: false`. API-key fallback is
+disabled. The subscription's five-hour and weekly windows must both have
+positive capacity before a fresh attempt. A zero reading waits for the
+latest exhausted window plus a minute, followed by a new check of both.
+Unknown readings stop the series. Local settings cannot certify provider billing.
 
-We selected Gemini Helium with High reasoning effort, the default thinking
-level for this model according to [Google's official Antigravity
-documentation](https://antigravity.google/docs/models/#gemini-helium).
-We chose that level to keep the study feasible within subscription quotas
-and to limit the expected time and token overhead of Extra High. We hold
-effort constant across conditions. We make no estimate of savings or of
-how changing reasoning effort would affect the results.
+### Shared deadline
 
-A Low pilot had also exposed a database alert that depended on how Rails
-prepared the test database. We specified the [replay rule](#database-dependent-batch-alerts)
-before collecting any main data. Both changes are part of a new series
-identity. We kept the trial order, tasks, tool assignments, prompts,
-budgets, grader, statistical comparisons and control sample unchanged.
-Earlier pilots retain their original model, measurements and identifiers.
+The harness starts a monotonic **5,400-second deadline** at solver start.
+It covers all conversations and child work, voluntary commands, early hooks,
+submission checks, preparation of the review workspace, review and revision.
+There is no phase allocation, reserve or budget hint in a prompt. No later
+invocation receives a new allowance within an attempt. A phase with no time
+left is recorded as skipped or interrupted. Collection, cleanup and external
+grading may finish after the deadline. A timed-out check supplies no clean
+measurement. The external verifier and retrospective audit have no feedback
+path to the agent.
 
-During this validation, two offline audits of the same archived mode 6
-draft from the Low pilot returned different grades (0.70 and 0.00). The
-visible suite failed on the second observation. The draft audit retained
-the exit status but did not identify the failing test. We cannot attribute
-the discrepancy to a specific cause. The submitted patch kept its original
-grade of 1.00. We exclude both draft observations from the main results.
-This illustrates why a change in grade alone cannot establish the effect
-of a critic's suggestion.
+## The six modes
 
-### Pre-trial correction to warning attribution
+| Mode | Materials and intervention | Observable use |
+|---|---|---|
+| 1 · Baseline | Original solver instructions and visible tests | No added guidance, check package or automatic return |
+| 2 · Skills | Baseline plus two fixed Rails guides for the ticket stratum | Installation and supported file reads recorded separately |
+| 3 · Sorbet | Gradual typing, fresh Rails definitions, voluntary `bin/verify` and a full submission check | Source sigils, effective coverage, signatures, diagnostic delivery and resubmission |
+| 4 · Batch | Four tools at submission, then available during a revision | First full report follows solver completion |
+| 5 · Hooks | Early synchronous checks plus the same submission and revision rules as Batch | Trigger, choice of tools, author, wait and delivery |
+| 6 · Critic | Baseline solver followed by one independent review of the project | Verified read-only copy, separate conversation, verdict and possible return |
 
-On 27 December 2026, at **0 of 360**, we revised the secondary audit after
-reviewing the six-mode High pilot. In Hooks, RuboCop reported a missing
-`inverse_of`. The next edit added it. An unrelated unused variable in a
-test file kept RuboCop from passing, so the previous audit labelled the
-original warning `unresolved`. The same rule applied to Batch and Sorbet.
-We now [track each warning separately](#individual-warnings).
+We preserve the [original Baseline and Skills prompts](../modes/agents_md)
+and all [eight guides](../modes/skills). Authors selected the two guides per
+stratum using Rails 8 documentation and Fizzy conventions. The guides were
+frozen on 17 December 2026. They were drafted without the hidden tests or
+reference patches. This measures curated, category-specific assistance.
+The harness does not require a read. A successful file request and a matching
+response with observed line information in the same conversation support a
+read. Installation, partial reads and uncertain exposure remain distinct.
 
-The preceding High registration at
-`a0a920d7e8a9d65f7dfa9da62d359dee0a753985` is preserved under
-`protocol-v1.0-before-finding-fix`. The offline audit code changes the
-series identifier. The solver, prompts, tools, grading, budgets, order,
-control sample and primary analysis stay fixed. We checked the revision
-on a copy of the archived pilot and on synthetic cases. The original
-pilot retains its registration and remains outside the study sample.
+### Submission cycle for modes 3–5
+
+The first submission is the successful end of the solver's first invocation.
+Intermediate messages do not trigger a submission. We store the first patch
+before running the full check. A report with findings above the task baseline
+can cause **one automatic return** when time remains. We send the complete
+report in one user input to the original native conversation. We verify
+the saved prefix, conversation ID and full new input, including its tail.
+A failed transfer is a technical error. We do not spend a second return.
+
+The agent decides which issues warrant changes. It can edit and run available
+commands any number of times within the deadline. A clean report goes straight
+to grading. After a return, check the final code without another resumption.
+We save both endpoint patches and associate them with their reports. An
+unchanged, complete first measurement may stand for both endpoints when
+there was no intervening work. Errors, unavailable time and changes during a
+check remain visible. A later offline measurement cannot establish earlier
+delivery.
+
+### Sorbet scope
+
+The minimum effective level is `typed: true` for each new or changed
+application Ruby file under `app/` and `lib/`, including untracked files
+and the corresponding active SaaS directories. Apply it to the entire file.
+Preserve higher original or submitted levels. Track deletions and exact
+content renames separately. Tests are optional, generated schemas are
+excluded and migrations inform the database and DSL. We report changed,
+applicable, excluded and measured file counts and exclusion reasons.
+A task with no applicable files has no coverage estimate.
+
+Use Sorbet 0.6.13724 with Prism, experimental RBS comments and external
+typed overrides on a disposable copy. Measure effective strictness from
+the file table. Compare the prepared ticket under the corresponding levels,
+subtracting a multiset of existing findings by rule, file, message and
+source-line evidence. The runtime removes the five inherited file exclusions
+for `app/models/search/record.rb`, `app/models/passkey/authenticator.rb`,
+`app/models/webhook/delivery.rb`, `lib/action_pack/passkey.rb` and
+`config/ci.rb`. Existing parser and constant diagnostics stay in the
+task baseline. CI configuration is outside the application floor.
+
+Generate fresh DSL definitions using Tapioca and an isolated test database
+on each check. Local path gems point into the copy.
+Resolve changes to the ticket's dependency list with `bundle lock --local`
+in scratch space. Freeze that private lock for the commands that follow.
+Leave both the shared lock and the application files untouched. Retain user RBI, generation hashes, effective
+levels, source annotations, signature counts, untyped usage when available,
+`T.unsafe` and suppression indicators. A failed generation, missing file-table
+entry, stale definitions or lost coverage cannot establish a clean result.
+The signature counts describe syntax and do not establish its correctness.
+
+### Shared package and early hooks
+
+Batch and Hooks share Database Consistency, ArchSpec, behavioral RuboCop
+Rails and Brakeman, with the same rules and task baselines. Before submission
+the harness withholds the full package. Ordinary project commands, including
+native linters, remain available. The full `bin/verify` opens for voluntary
+checks during revision. Both modes protect installed configuration. A blocked
+attempt and a confirmed file change are distinct observations.
+
+Only Hooks schedules early checks. We compare project contents around tool
+calls and reconcile later changes before subsequent invocations and handoff.
+We include new, deleted, renamed and untracked files. The selection rules
+combine across paths in one change.
+
+| Observed change | Early checks |
+|---|---|
+| Applicable Ruby, including test, migration, service, configuration and SaaS files | RuboCop with project exclusions. Generated schema files are outside the lint scope. |
+| Application code, configuration, dependencies or uncertain impact | ArchSpec, Brakeman and Database Consistency, plus lint where applicable |
+| Isolated ERB | Brakeman |
+| Only known documentation, image or CSS files | No early checker |
+
+The CLI hook timeout is 60 seconds. The checker group shares a 48-second
+limit inside that window. A timed-out or skipped checker leaves explicit
+evidence. When the observed schema is unprepared, defer the database check
+until it is ready, even if no new model edit occurs. A hook never migrates
+the working database. The submission check remains a full, separate
+measurement.
+
+Each fresh container has its own queue keyed by conversation and tool call.
+Send a current result to the author on the next invocation. If an
+unambiguous terminal child event is available before delivery, route the
+still-current report to its parent once. The pinned integration treats
+[the CLI's `Stop` event](https://antigravity.google/docs/hooks/) as a turn boundary. An idle turn or silence cannot establish that a
+child ended. Without a verified terminal signal the parent fallback is
+unavailable. Preserve stale reports, conflicting authors, unmatched changes,
+blocked attempts and undelivered reports at handoff as distinct events.
+
+### Diagnostic delivery
+
+Assign a unique number within each check and retain tool, rule, location or
+object, and description. Paginate long displays without discarding trailing
+diagnostics. One automatic return contains every page. For each item compare
+the entire numbered line in native completed tool output (`GENERIC`) or an
+injected `SYSTEM_MESSAGE`, including recorded children. A hook receipt
+must match its intended recipient. For automatic returns use the restored
+solver's new `USER_INPUT` and verify the whole text against the sent payload.
+Titles, model replies and old user messages do not suffice.
+
+Count each report item once per recipient, keeping reports from different
+invocations separate. Retain timestamps, uncertain timing and observed
+later edits. Missing proof of delivery does not establish that a model
+ignored a message. A partial transmission stays partial. Never ask the
+model for an extra acknowledgment.
+
+### Critic
+
+The solver begins with the Baseline instructions. An empty patch or an
+exhausted deadline skips review. Otherwise a separate offline setup
+recreates the ticket and applies the initial patch. Verify the base, patch
+bytes by SHA-256 and the actual project tree including paths, content,
+executable bits and symlink targets. A mismatch prevents a reviewer call.
+The copy has one local base commit and a staged diff including additions.
+The reviewer receives the task and review instructions, with access to
+`git diff --cached --binary`. The implementation travels as files.
+
+A fresh conversation can read and search the project, inspect dependencies,
+run diagnostics and use visible tests. Sources, tests, configuration, Git
+metadata and dependencies are protected. The reviewer has separate writable
+temporary paths, logs and test database. It has no solver transcript, shared
+workspace, upstream history, reference solution, hidden tests or other runs.
+We compare both project trees again before any revision.
+
+One complete verdict is either `APPROVED` or a report specifying location,
+trigger, impact and suggested fix for each objection. We validate the
+presence of these fields. A manual audit determines whether the objections
+are substantive. If time remains, send only the final observations and a
+short revision instruction to the original conversation once. The solver
+decides which changes to make. There is no second review. Record commands,
+observed file reads inside and outside the diff, timing and verdict. A
+separate context can still share model errors with the original solver.
 
 ## What counts as a solution?
 
@@ -107,36 +240,6 @@ confirmed success. Its numerical score stays blank. For each mode we will also
 report graded and missing counts, the success rate among graded trials, full
 credit and the mean score. To give each observed ticket equal weight, we first
 average its available scores across repetitions, then average the ticket means.
-
-## What changes between trials?
-
-Each trial pairs one Rails Foundation Stage 2 ticket from Basecamp Fizzy with
-one mode and one repetition. All six modes use **`gemini-helium-high`** through
-Antigravity CLI 1.6.1. We pass the exact model ID to the solver, the
-internal critic and any revision. We verify it in every recorded response.
-The [version manifest](../versions.yml) pins the application, benchmark and tools.
-The runner uses subscription access with paid credit fallback disabled. Before
-each new solver attempt it checks both the five-hour and weekly quota windows.
-
-| Mode | What the agent receives |
-| --- | --- |
-| 1 · Baseline | Minimal instructions and the visible Rails test suite. |
-| 2 · Skills | Baseline plus two fixed Rails 8 guides for the ticket's category. |
-| 3 · Sorbet | Baseline plus generated type definitions and a command to run Sorbet. |
-| 4 · Batch | Baseline plus a command that runs Database Consistency, ArchSpec, selected RuboCop Rails checks and Brakeman. |
-| 5 · Hooks | Baseline plus guards on protected files and automatic feedback on selected edits. |
-| 6 · Critic | Baseline plus a fresh session that reviews the ticket and proposed patch without tools. The agent can revise once. |
-
-We repeat each ticket in each mode three times, giving **20 × 6 × 3 = 360**
-scheduled trials. Within each repetition we shuffle the tickets, then shuffle
-the six modes within each ticket. Seed **295** fixes the order. Each trial
-starts in a fresh environment. We compare trials by assigned mode even when
-the agent ignores an available tool.
-
-The agent has **90 minutes**. In mode 6 the first pass has at most 75 minutes.
-Review and revision share the remaining time. Empty patches skip review.
-We retain the initial patch for audit and use the final submission for the
-primary comparison.
 
 ## How do we handle grading and interruptions?
 
@@ -154,7 +257,7 @@ improve it. A technical failure before a valid grade can trigger a retry.
 | Ordinary agent timeout with a valid grade | Keep the grade for the submitted work. |
 | Confirmed quota exhaustion during a trial | Preserve the interruption, artifacts and available usage. Recheck both quota windows and retry the same trial from scratch when capacity returns. |
 | Verifier error | Regrade the same archived patch in a fresh environment. |
-| Critic failure | Keep the trial ungraded. |
+| Technical critic failure | Keep the trial ungraded. |
 | Unknown quota, ambiguous interruption, duplicate result or changed inputs | Stop and preserve the evidence for investigation. |
 
 The limit is three retries per scheduled trial across restarts. Each attempt
@@ -177,8 +280,10 @@ the following rules in order.
 2. **Ordinary timeout.** Both windows still have capacity, neither reset time
    from the preflight has passed, and the session records an agent timeout
    without any quota or throttling signal. Apply the existing phase rules.
-   A solver handoff can proceed to the critic. A critic timeout remains a
-   review failure. A submitted patch can earn any valid grade, including zero.
+   Grade the available work, including a draft if the deadline prevented
+   or interrupted review or left no time to revise. Preserve partial evidence,
+   the skipped phase and any completed verdict. An incomplete review cannot
+   count as approval. A technical review failure remains ungraded.
 3. **Ambiguous interruption.** Otherwise preserve the evidence and stop before
    grading or retrying. This includes an empty window alone, missing or stale
    readings, a generic throttle and conflicting evidence. A reset can conceal
@@ -235,110 +340,82 @@ in favor of one mode and then the other. A nonsignificant difference cannot
 establish equivalence. The conclusions are limited to this application, task
 set and agent. The provider may change the model behind a stable identifier.
 
-### Behavior, audit and cost
+### Secondary comparison and audit
 
-We record guide reads supported by the transcript, verification calls and
-timing, hook events and errors, delivery IDs, subsequent edits, test changes
-and type coverage. We distinguish an available tool, an observed invocation
-and delivery of a specific warning. Missing evidence leaves exposure unknown.
-A warning that remains after delivery cannot establish the agent's intent.
-We retain all assigned trials in the primary comparison.
+Estimate **Hooks minus Batch** over their same 120 scheduled cells. For each
+ticket subtract Batch's success rate over three repetitions from the Hooks
+rate, then average those 20 differences. Report percentage points, the same
+two paired bootstrap intervals and worst-case missing-grade bounds. This
+estimate lies outside the five primary hypothesis tests. It measures the
+additional early feedback workflow including its time overhead.
 
-The offline audit runs Database Consistency, ArchSpec, selected RuboCop Rails
-checks and Brakeman on every graded final patch in a fresh environment.
-We count new warnings relative to the ticket baseline. Mode 3 also regenerates
-the type definitions and runs Sorbet. Warnings alone cannot establish defects.
+Independently run the four common checkers on each graded final patch in
+a clean environment. Also run Sorbet for mode 3. For account rollout use
+the three original hidden results on migration, rollback and reapplication,
+leaving them unmeasured after a visible failure. Keep a distinct critic
+draft's private grade for the draft-versus-final comparison. Reuse the
+primary grade for an identical reviewed patch. A grade change does not
+validate a review objection.
 
-- For account rollout, read the three migration and rollback results from
-  the original hidden checks. If visible tests failed, record them as unrun.
-- For each pre-fix snapshot, verify the patch digest and check the visible
-  suite. Reproduce only the tools that issued alerts. Reuse measurements of
-  identical content in the same trial and execution context. Evaluate delivery
-  and the full set of reported findings separately for each event.
-- In mode 6, grade a distinct initial patch separately. If its verified
-  SHA-256 matches the submitted patch, use the primary grade for both and
-  record that the code did not change. Critic objections require manual review.
-- On resumption, reuse completed measurements only when the recorded
-  evidence and environment still match. Preserve incomplete evidence and
-  investigate mismatches. The audit never changes the primary reward.
+### Submission measurements
 
-We report agent time, steps, token counts (input, output, cached and thinking)
-and effort per confirmed solution. Mode 6 includes critic and revision usage.
-We account for interrupted attempts separately and leave unknown prices blank.
-For each ticket with measured times in both modes and a positive baseline
-median, we divide the mode's median time by the baseline median. We report
-the median of those ratios.
+For modes 3–5 compare the first and final submissions, including unchanged
+solutions and clean initial checks. Verify snapshot digests. Reproduce
+the full relevant package at these endpoints and retain the first visible
+test result. Never grade these intermediate submissions with hidden tests.
+Reuse complete evidence only within the same trial for identical code,
+scope, checker configuration, type inputs and database context. Early hooks
+and voluntary reruns describe the process. Their frequency does not weight a
+solution more heavily.
 
-### Individual warnings
+- For Sorbet, and for each of the four tools in Batch and Hooks, retain
+  the warning count above baseline at each endpoint. Report clean fractions
+  over the measured states with their denominators. Report a combined
+  clean fraction when all four tools have measured states.
+- For comparable pairs report transitions in both directions. Show missing
+  measurements and reasons, including incomplete execution, inconsistent
+  replay, missing applicable code, reduced coverage and suppression risk.
+  Keep suppression indicators separate from diagnostic counts. Equal counts
+  can conceal different findings. We do not estimate a fraction of unique
+  defects fixed from repeated displays.
+- Track availability, expected selection, starts, completion, deferrals,
+  failures, scope, diagnostics, intended and observed recipients, and
+  subsequent changes. Lack of a triggering edit and a failed trigger have
+  different meanings. Report observed native commands separately.
+- Changes to protected files affect the secondary policy-adjusted score.
+  A rejected write alone does not. Test weakening, mocks, skips and
+  suppression indicators are review flags. The first valid benchmark
+  score remains primary in all cases.
 
-For Sorbet, Batch and Hooks, the unit of observation is one finding in one
-verification event. Repeated deliveries are separate observations. They
-can refer to the same underlying problem. We record three fields in each
-tool intervention in `audit.json`.
+### Database evidence
 
-| Field | Question |
-|---|---|
-| `finding_cleared` | Did the reported finding disappear from the submission without evidence of suppression? |
-| `checker_clean` | Did that tool report zero new findings above baseline in every applicable final scan? |
-| `trial_solved` | Did the submission receive a positive first valid grade? |
+The common final audit runs after migration. When Database Consistency
+disagrees with an observed Batch or Hooks submission, retain that measurement
+and attempt a fixed test-schema preparation for the same snapshot only with
+recorded ready database evidence. Compare schema and migration state. Keep
+the live observation, migrated result, replay and match status. A missing
+match leaves that endpoint unknown. Recorded agent commands are never
+executed to reproduce a schema.
 
-Require confirmed delivery, a verified snapshot, reproduction of the reported
-findings, measured visible tests and a scored submission. Compare each finding
-within its checker by rule, path, message and evidence when available.
-Ignore line numbers. Any matching key in an applicable final scan counts
-as present, including a match at a different line. If several warnings share
-an indistinguishable key, we cannot credit any of them while a match remains.
-An unrelated finding leaves the tool unclean but cannot undo clearance.
-The [two database observations](#database-dependent-batch-alerts) both apply
-when a schema replay was required and matched.
+### Time, usage and interpretation
 
-For each mode, divide the count of cleared findings by the count with
-known clearance. Report both counts. Leave the rate undefined if there
-are no eligible findings. Report missing evidence (`unknown`) and possible
-suppression (`silenced`) separately. Both have null clearance. A remaining
-match has false clearance. The legacy label `did_nothing` only means the
-key remains. These observations cannot establish intent, a causal effect
-or a verified defect. Report tool cleanliness separately.
+Retain solver, review setup, review, revision, full check and external grading
+times separately. Use the union of timed synchronous hook intervals for
+elapsed hook waiting and report aggregate tool duration separately. Time
+spent in a voluntary check can overlap a solver phase. Wall time does not
+indicate model activity. Record quota waits and attempts separately.
+For tickets with times available in both modes and a positive Baseline
+median, compute the ratio of the two ticket medians. Report the median
+ratio and its whole-ticket interval.
 
-For a cleared finding, the combined label is `solved` when the final visible
-suite passed and the trial earned positive credit. If a previously passing
-visible suite failed, use `broke`. Other cleared findings on unsuccessful
-trials are `unresolved`. The `beyond_green` subset contains only `solved`
-findings whose draft already passed the visible suite. No intervention
-label changes a trial's grade, the common scan totals or the primary
-comparison.
-
-### Database-dependent Batch alerts
-
-The common final scan always uses the migrated test database. In mode 4,
-an alert may have arisen after Rails loaded the test schema. A column
-constraint can differ between these paths. We use the following rule for
-attributing warnings to a specific verification event.
-
-1. Check the snapshot digest and the original migration replay first.
-   Consider a schema replay only if Database Consistency is the only
-   checker with missing findings, the scans completed, the draft has a
-   visible test result, the patch was stable during verification and
-   delivery of the event was confirmed.
-2. Require one native solver stream with a unique completed `bin/verify`
-   call reporting that event ID. The immediately preceding tool must
-   have successfully prepared the test schema or run a visible Rails
-   test suite with a positive test count and no failures or errors.
-   A test run supports a reconstruction. It cannot establish the exact
-   state of the discarded database.
-3. Apply the identical draft in a fresh offline environment. Run the
-   fixed `bin/rails db:test:prepare` command and Database Consistency
-   alone. Require an exact match of the reported new findings, including
-   multiplicities. Never execute commands copied from the transcript.
-4. On a match, check the final patch in the same schema context. Reuse
-   one successful observation per distinct patch in that context. An
-   alert still present in either final scan cannot count as resolved.
-   Missing, contradictory or failed evidence leaves attribution unknown.
-
-Record the migration observation, reason, supporting event and available
-schema observations separately. Report the number of these reconstructions
-and unresolved cases. They do not change any grade, the main denominator
-or the count of new warnings from the uniform final scans.
+Report steps, input, output, cached and thinking tokens, including the
+critic and child conversations. Count each cumulative root once, preserving
+known reasoning subtotals and missing-session counts. Leave incomplete
+thinking totals and unavailable prices blank. Report costs per confirmed
+solution where defined and account for interrupted attempts separately.
+A verifier-only retry has no new model usage. Keep every allocated trial in
+the primary comparison even when exposure, diagnostic outcomes or costs
+are unavailable.
 
 ## What evidence will we keep?
 
@@ -357,19 +434,16 @@ based on results.
 
 ## How to verify this record
 
-The annotated Git tag `protocol-v1.0` identifies the revised protocol.
-The [manifest](protocol-v1.0.json) records the benchmark source commit and
-SHA-256 digests of the private inputs. The private source archive contains
-the tree of that commit except the generated protocol JSON and checksum lists.
-The [checksum list](protocol-v1.0.sha256)
-covers every other tracked file at the tag, including the storage supplement.
+Use the [replication instructions](../README.md#quick-start) and the
+[validation record](validation-high-02.md). The annotated local tag
+`protocol-v1.0-high-02` carries the SHA-256 of the complete checksum list
+for this revision. Verify the historical lists at their own tags. A local
+tag supplies an integrity check. It supplies no independent timestamp.
 
-Run this check from the repository root at the revision containing this document.
-
-```sh
-ruby repro/check.rb
-shasum -a 256 -c docs/protocol-v1.0.sha256
-```
-
-This check works without access to private artifacts. Local Git history and
-checksums let readers compare file contents. The freeze time is a local record.
+The [registration check](../repro/registration.rb) reconstructs the design
+in a temporary directory, uses the registered inputs to predict the bound
+schedule bytes and recomputes the original 60/24 selection. No main
+schedule is required at registration. The user's first invocation creates
+`work/high-02/schedule.json`. Keep the earlier `work/schedule.json` and
+its results separate. For the historical storage supplement, substitute
+`work/high-02/` for its old work directory. Leave the selection rules intact.
