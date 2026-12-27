@@ -6,9 +6,9 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 ## Independent study
 
-The [v1.0 protocol](docs/protocol-v1.0.md) fixes the main design before the first trial. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
+The [v1.0 protocol](docs/protocol-v1.0.md) and [validation record](docs/validation-high-02.md) describe a fresh 360-cell series under `work/high-02/`. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
-On 27 December 2026, after seven graded trials, [addendum 02](docs/protocol-v1.0-addendum-02.md) recorded a critic input failure and authorized one fresh attempt for the ungraded eighth trial. The original registration and grades are preserved. Use the amended release for new replications.
+Seven grades and one interrupted attempt from the preliminary run informed the redesign. They stay in the archive and never enter the new sample. The [historical transport addendum](docs/protocol-v1.0-addendum-02.md) applies only to that preliminary series. Preserve its files and tags.
 
 | Release | Question | Evidence |
 |---|---|---|
@@ -20,9 +20,9 @@ Publish v1.0 once the main results are audited and locked. The [blind review wor
 
 ## Runtime
 
-All six modes use **Gemini Helium High** through Antigravity CLI 1.6.1 and the Lemans Antigravity adapter. [Google documents High as the default thinking level for Helium](https://antigravity.google/docs/models/#gemini-helium). We pass `--model gemini-helium-high` explicitly to the solver, the independent critic and any revision. The runner rejects other models for the main series. The hooks in `modes/hooks/` implement the CLI events `PreToolUse`, `PostToolUse` and `PreInvocation`.
+All six modes use **Gemini Helium High** through Antigravity CLI 1.6.4 and the Lemans Antigravity adapter. [Google documents High as the default thinking level for Helium](https://antigravity.google/docs/models/#gemini-helium). We pass `--model gemini-helium-high` explicitly to the solver, the independent critic and any revision. The runner rejects other models for the main series. The hooks in `modes/hooks/` implement the CLI events `PreToolUse`, `PostToolUse`, `PreInvocation` and `Stop`.
 
-The adapter, hook protocol, transcript measurements and budget accounting depend on this CLI and the exact Lemans revision. Keep work/ private. It contains upstream benchmark material, model transcripts, checkpoints and local findings.
+The adapter, hook protocol, transcript measurements and budget accounting depend on this CLI and the exact Lemans revision. Keep `work/` private. It contains upstream benchmark material, model transcripts, checkpoints and local findings.
 
 ## The 6 verification modes
 
@@ -30,10 +30,12 @@ The adapter, hook protocol, transcript measurements and budget accounting depend
 |---|------|-----------|
 | 1 | `mode1-baseline` | Visible `bin/rails test` only, minimal `AGENTS.md`. |
 | 2 | `mode2-skills` | Baseline + 2 frozen stratum-level Rails 8 `SKILL.md` guides (`modes/skills/`). |
-| 3 | `mode3-sorbet` | Baseline + pre-generated Tapioca RBIs and `bin/verify` running `srb tc` (covers `saas/` in `fizzy-verify-billing`). |
-| 4 | `mode4-batch` | Baseline + `bin/verify` running `database_consistency`, `ArchSpec 1.2.2`, behavioral `RuboCop-Rails` (no `Style`/`Layout`), and `Brakeman`. |
-| 5 | `mode5-hooks` | Baseline + `agy` `PreToolUse` write guard on protected configs and `PostToolUse` → `PreInvocation` per-file diagnostics (60 s hang guard) with delivery-ID tracking and pre-fix snapshots. |
-| 6 | `mode6-critic` | Baseline + fresh diff-only critic session at handoff (75 min cutoff inside shared 90 min timeout) and at most one revision pass. |
+| 3 | `mode3-sorbet` | Changed application Ruby files have a minimum effective level of `typed: true`. Fresh task-specific Rails definitions and optional `bin/verify` are available during development. |
+| 4 | `mode4-batch` | At submission, run Database Consistency, ArchSpec, behavioral RuboCop Rails and Brakeman. |
+| 5 | `mode5-hooks` | Selected synchronous checks after edits, author-specific feedback and the same four-tool submission check as Batch. |
+| 6 | `mode6-critic` | A separate conversation reviews the implementation in a read-only copy of the complete project with a local staged diff. |
+
+The harness keeps one 90-minute clock for every mode. For modes 3–5 the first submission can trigger one return to the original conversation with the complete report. Modes 4 and 5 open `bin/verify` for voluntary reruns at that point. The agent chooses how often to edit or run available checks. Mode 6 allows one independent review and one return for objections. Diagnostic outcomes never change the benchmark grade.
 
 ## Quick start
 
@@ -46,20 +48,20 @@ Use Git, curl, tar, a C toolchain, host Ruby **4.0.10** and Bundler **4.0.20**. 
 ```sh
 git clone https://github.com/ablzh/rails-agent-verification-bench.git
 cd rails-agent-verification-bench
-git switch --detach protocol-v1.0-addendum-02
+git switch --detach protocol-v1.0-high-02
 ruby -v
 bundle -v
 ruby repro/check.rb
 ```
 
-The annotated tag `protocol-v1.0-addendum-02` includes the corrected critic transport. The original `protocol-v1.0` tag remains at `8b34658` with Gemini Helium High, the [Batch replay rule](docs/protocol-v1.0.md#database-dependent-batch-alerts) and [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings). The previous High registration at `a0a920d` is preserved as `protocol-v1.0-before-finding-fix`. The earlier Extra High and first published registrations remain available as `protocol-v1.0-before-high` and `protocol-v1.0-original`.
+The commands above assume the annotated tag is available on the remote. Until publication, use `git clone --no-local /path/to/registered/rails-agent-verification-bench` in an empty directory, then follow the same checkout steps. The previous tags `protocol-v1.0` and `protocol-v1.0-addendum-02` preserve the earlier designs. Use the code at each historical tag to verify its own records.
 
 Preserve older checkouts and schedules. Use a fresh clone or a separate checkout of the revised tag for replication. Compare the tag object ID and checksum list digest with the ones provided by the study author. [The source check](repro/check.rb) verifies the checksum list against the tag message, checks the files and rejects missing or extra measured inputs.
 
 ```sh
-git rev-parse protocol-v1.0-addendum-02
-shasum -a 256 docs/protocol-v1.0-addendum-02.sha256
-shasum -a 256 -c docs/protocol-v1.0-addendum-02.sha256
+git rev-parse protocol-v1.0-high-02
+shasum -a 256 docs/protocol-v1.0-high-02.sha256
+shasum -a 256 -c docs/protocol-v1.0-high-02.sha256
 ```
 
 Each list covers its own checkout. Verify the original list `docs/protocol-v1.0.sha256` in a separate checkout of `protocol-v1.0`.
@@ -76,7 +78,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix; do
+  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity matrix feedback hook_routing session_evidence submission type_scope contrasts registration; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -99,16 +101,16 @@ git -C ../ai-evals checkout --detach FETCH_HEAD
 docker version --format '{{.Server.Os}}/{{.Server.Arch}}'
 docker buildx version
 bundle exec ruby repro/proxy.rb
-bundle exec ruby repro/build.rb ../ai-evals
+REPRO_SNAPSHOT=1 bundle exec ruby repro/build.rb ../ai-evals
 ```
 
 Expect `linux/arm64`. The [proxy check](repro/proxy.rb) verifies the existing Lemans allowlist proxy or builds it from a pinned Ruby Alpine image if absent. Run it before the lifecycle test so Lemans finds the expected local image.
 
 The [builder](repro/build.rb) uses `docker buildx bake --pull --no-cache --load` for both variants. It assembles the original app, verification and runtime layers in a temporary directory. Only the two final benchmark images are loaded. The build refuses to replace existing tags. To repeat it, pass a new local image prefix as the second argument and use that prefix in the image names below.
 
-The original installer follows the latest release. The builder downloads [Google's Linux ARM64 archive for agy 1.6.1](https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz) and checks both the archive and the unpacked binary before execution. The binary must match `versions.yml`. Set `AGY_ARCHIVE` to an absolute path to that exact tarball to use a private copy. A failed download or hash check stops the build. Never substitute another CLI release or relax a checksum.
+The original installer follows the latest release. The builder downloads [Google's Linux ARM64 archive for agy 1.6.4](https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz) and checks both the archive and the unpacked binary before execution. The binary must match `versions.yml`. Set `AGY_ARCHIVE` to an absolute path to that exact tarball to use a private copy. A failed download or hash check stops the build. Never substitute another CLI release or relax a checksum.
 
-The Ruby base image is pinned by digest. The build checks the Debian package inventory including Chromium and its driver, the Fizzy Git tree, the verification lockfile and installed gem versions against the original images. If the Debian mirror has moved on, retry with `REPRO_SNAPSHOT=1` to use signed Debian snapshots from 21 December 2026. External sources may disappear. Keep a private copy of your validated images.
+The Ruby base image is pinned by digest. The build checks the Debian package inventory including Chromium and its driver, the Fizzy Git tree, the verification lockfile and installed gem versions against the original images. The registered build uses `REPRO_SNAPSHOT=1` for signed Debian snapshots from 21 December 2026. External sources may disappear. Keep a private copy of your validated images.
 
 Tapioca can attribute two shared extensions of `Process` and `ActiveJob` to different gems across builds. A [build-only check](repro/sorbet.rb) restores their original placement and verifies the complete reusable Sorbet tree for each variant before type checking. No task-specific DSL files are reused. A difference elsewhere fails the build. Docker may also flag the upstream billing fixture's `STRIPE_WEBHOOK_SECRET` variable. Its value is a fixed development placeholder. Do not supply a real Stripe secret.
 
@@ -116,16 +118,20 @@ Tapioca can attribute two shared extensions of `Process` and `ActiveJob` to diff
 
 ```sh
 bundle exec ruby bin/setup_bench --ai-evals ../ai-evals \
-  --base-image fizzy-replica-base:v1 --billing-image fizzy-replica-billing:v1
+  --base-image fizzy-high-02-base:v1 --billing-image fizzy-high-02-billing:v1
 bundle exec ruby bin/prepare_checks
 bundle exec ruby repro/bench.rb
 bundle exec ruby test/runtime_test.rb
+bundle exec ruby test/type_runtime_test.rb
+bundle exec ruby test/submission_runtime_test.rb
+bundle exec ruby test/hook_runtime_test.rb
+bundle exec ruby test/review_workspace_test.rb
 bundle exec ruby test/neutrality_test.rb
 bundle exec ruby test/lifecycle_test.rb
 bundle exec ruby test/replay_test.rb
 bundle exec ruby test/browser_test.rb
-bundle exec ruby bin/calibrate work/calibration-ready
-bundle exec ruby bin/readiness --calibration work/calibration-ready
+bundle exec ruby bin/calibrate work/high-02/calibration
+bundle exec ruby bin/readiness --calibration work/high-02/calibration
 ```
 
 Run these sequentially and stop on any error. The lifecycle probe tests a blocked destination through the allowlist. Calibration uses the empty and reference patches without model inference. Expect 20 valid empty submissions, 20 full-credit references and 179 passing checks on the references. For a build interrupted after one variant was loaded, repeat step 3 with a new prefix. Preserve any already prepared directories and choose fresh paths when repeating setup and calibration.
@@ -139,7 +145,7 @@ A rebuild creates an independent environment. Image IDs can differ even when all
 Archive the two runtime images by the immutable IDs in your prepared bench. Choose a new directory under ignored `work/`. The command saves the images and their ID list with checksums. It does not export running containers, host volumes, OAuth files or trial directories.
 
 ```sh
-bundle exec ruby repro/archive.rb work/bench-ready work/replica-images-v1
+bundle exec ruby repro/archive.rb work/high-02/bench-ready work/replica-images-v1
 (cd work/replica-images-v1 && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -154,7 +160,7 @@ mkdir -p ~/.gemini/antigravity-cli && chmod 700 ~/.gemini/antigravity-cli
 docker run --rm -it \
   -e HOME=/tmp/agy-home \
   -v ~/.gemini/antigravity-cli:/tmp/agy-home/.gemini/antigravity-cli \
-  fizzy-replica-base:v1 agy login --no-browser
+  fizzy-high-02-base:v1 agy login --no-browser
 chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token*
 ```
 
@@ -175,16 +181,16 @@ The checkers compare findings to a per-task multiset keyed by rule, path, messag
 After the calibration in step 4 and separate approval for model use, run this block in a new output directory. The live pilot consumes subscription quota.
 
 ```sh
-bundle exec ruby bin/run_matrix --pilot ft-card-reactions --output work/pilot-ready --dry-run
-bundle exec ruby bin/run_matrix --pilot ft-card-reactions --output work/pilot-ready
-bundle exec ruby analysis/verify_sessions.rb work/pilot-ready/runs > work/pilot-ready/sessions.jsonl
-bundle exec ruby bin/audit work/pilot-ready/runs
-bundle exec ruby bin/run_matrix --pilot ft-card-reactions --output work/pilot-ready --export-only
-bundle exec ruby bin/analyze --pilot work/pilot-ready/runs.csv
-bundle exec ruby bin/readiness --calibration work/calibration-ready --pilot work/pilot-ready
+umask 077
+bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot
+bundle exec ruby analysis/verify_sessions.rb work/high-02/pilot/runs > work/high-02/pilot/sessions.jsonl
+bundle exec ruby bin/audit work/high-02/pilot/runs
+bundle exec ruby bin/run_matrix --pilot ft-card-reactions --model gemini-helium-high --output work/high-02/pilot --export-only
+bundle exec ruby bin/analyze --pilot work/high-02/pilot/runs.csv
+bundle exec ruby bin/readiness --calibration work/high-02/calibration --pilot work/high-02/pilot
 ```
 
-For an isolated lower-effort infrastructure test, add `--model gemini-helium-low` to **each** `bin/run_matrix --pilot` command, including dry run, resume and export. Use a separate output directory. A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule <pilot-dir>/schedule.json`. This exercises the control flow and evidence collection. It cannot establish timing, resource use or behavior for the fixed main model, `gemini-helium-high`.
+A TTY shows six pilot cells with one repetition. Stop with Ctrl+C or `bundle exec ruby bin/run_matrix --stop --schedule work/high-02/pilot/schedule.json`. A separate lower-effort smoke test can use `--model gemini-helium-low` in another pilot directory. It cannot qualify the High series.
 
 Run the live dashboard directly in the terminal. On macOS, wrapping the command in `/usr/bin/script` can leave its inner terminal at the original size after resizing. This can hide unchanged rows. Scroll to the bottom to see the live frame. For a persistent text log use `--no-dashboard` with output redirection.
 
@@ -192,58 +198,32 @@ Changes under `bin/` or `lib/` change the series identity. Preserve the earlier 
 
 The controls require 20 scored empty patches at zero and 20 full-credit reference patches with all 179 hidden checks passing. A visible failure legitimately short-circuits hidden tests. A missing verifier or incomplete inventory after a visible pass invalidates grading. The pilot has one six-mode block in an independent directory. Its scores never enter the main comparison.
 
-The critic receives the ticket and complete proposed patch in a new sandbox. The transport uses agy's stream-JSON input, one user event per part. Each payload is at most 128,000 UTF-8 bytes. For larger reviews the same conversation receives ordered parts and is told to defer its verdict until the last one. All responses count towards the shared budget. Transcript checks require the full prompt, the requested model and zero tool calls. The initial session gets at most 75 minutes. The overall 90-minute budget includes the review and a single possible revision. Critic failures remain ungraded. Empty patches skip review. The audit grades a different draft separately. It verifies the SHA-256 of the archived draft before reusing the primary grade for an identical submission. The agent and reviewer have separate native usage records, and the main result includes both.
+The reviewer receives the ticket in a fresh conversation. A verdict has to be `APPROVED` or include location, trigger, impact and fix for every objection. It can inspect files, run diagnostics and use `git diff --cached --binary`. The harness verifies the draft bytes before review and checks both worktrees again afterward. The external audit grades a distinct initial draft once and reuses the primary grade for an unchanged draft.
 
 ## Main study
 
-### Resuming the registered study after trial 008
-
-This section applies only to the [registered continuation](docs/protocol-v1.0-addendum-02.json). Independent replications start with the corrected transport and their own series ID. The critic sees reversible ASCII notation for Unicode Private Use characters. The delivery check compares every complete message in order. The archived patch and verifier input stay byte-identical.
-
-Keep the original `work/schedule.json`, private protocol files, `work/incident-008/evidence.sha256` and all eight attempts in place. Skip the initialization below. The following command checks the saved state without calling the provider or running a trial.
-
-```sh
-bundle exec ruby bin/run_matrix --dry-run --no-quota-check --model gemini-helium-high
-```
-
-Before the retry, expect seven graded cells, 353 pending and `Next attempt: 2 (critic_transport)` for `r1__ft-i18n-support__mode6-critic`. Use the normal [run command](#run-stop-and-resume) to continue. The historical error remains visible. The runner checks the private inventory, starts a fresh solver and keeps the ungraded record and its usage. A second incomplete review stops the run. Never delete the failed attempt.
-
-The primary CSV retains the original schedule ID in `series`. Both CSVs include `execution_series` for the harness that produced each recorded result or attempt. Only attempt 001 of the first eight cells uses the original identity. The amended identity applies to the retry and subsequent work. The exports, history and storage sensitivity checks enforce this boundary.
-
 ### Before the first main result
 
-If you already have the revised bound schedule and private protocol archive, preserve them and skip this one-time initialization. Changes to the harness produce a new series ID. Never edit or rebind an existing schedule. The pre-revision series, supplement, controls and pilots remain historical records with their original identities.
-
-Use the following procedure only after separate authorization. Start with a clean committed revision. The archive excludes the generated protocol JSON and checksum lists to avoid circular references. Archive that revision privately, including this analysis plan, `docs/research-plan.md`, `bin/analyze`, the blind rubric, schema, evidence rules and seed-295 selection code. The following one-time offline commands create the initial schedule and preserve the controls without reading any trials. Keep the files under `work/` private.
+The [registration](docs/protocol-v1.0.json) records the prepared study's series ID, predicted schedule checksum, rubric and selection hashes. A preview uses a temporary directory and reads no outcomes. It never creates the live schedule. Run the following offline comparison from the registered checkout.
 
 ```sh
-bundle exec ruby bin/run_matrix --dry-run --no-quota-check
-bundle exec ruby -r./lib/series -e '
-  path = "work/schedule.json"
-  File.open(path + ".lock", "a") do |lock|
-    abort "Schedule in use" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-    plan = Results.read(path)
-    abort "Expected a new study" if plan["pilot"] || plan["inputs"] || plan["total"] != 360
-    Series.bind!(plan, path, Lemans::Config.load_file("work/bench-ready"), "work/matrix-runs")
-  end
-'
-git rev-parse HEAD > work/protocol-revision.txt
-git archive --format=tar HEAD -- . ':(exclude)docs/protocol-v1.0.json' \
-  ':(exclude)docs/protocol-v1.0*.sha256' > work/protocol.tar
-bundle exec ruby -r./analysis/blind_review/batch -e '
-  plan = JSON.parse(File.read("work/schedule.json"))
-  roles = BlindReview.assignment(plan, "main")
-  controls = roles.select { |_, r| r.include?("repeat") }
-  human = roles.select { |_, r| r.include?("human") }
-  abort unless controls.size == 60 && human.size == 24 && (human.keys - controls.keys).empty?
-  File.open("work/controls.json", "wx", 0600) { |f| f.write(JSON.generate(controls)) }
-'
-shasum -a 256 work/protocol.tar work/protocol-revision.txt work/controls.json > work/protocol.sha256
+bundle exec ruby repro/bench.rb
+bundle exec ruby repro/registration.rb
 ```
+
+The first live invocation creates and binds `work/high-02/schedule.json`. Do not point a new study at the previous `work/schedule.json` or `work/matrix-runs`. Do not run `--dry-run` on the live path for a preview. It can write a file and query quota. Independent rebuilds retain unique image IDs and series identities. Compare their normalized inputs with `repro/bench.rb`, then make a separate registration before collecting any new main data.
 
 ### Run, stop and resume
 
-Run `bundle exec ruby bin/run_matrix --main` in an open terminal. Repeat that command to resume the same schedule. For concise English logs use `bundle exec ruby bin/run_matrix --main --no-dashboard`. Redirected output, dumb terminals and rendering errors also select text logs. On macOS the foreground supervisor uses `caffeinate -i` when available. Keep the terminal open until exit.
+In an open terminal at the registered repository root run the following command only when ready to start collecting data.
+
+```sh
+umask 077
+export BUNDLE_FROZEN=true
+bundle exec ruby bin/run_matrix --main --model gemini-helium-high
+```
+
+Repeat that command to resume the same schedule. For concise English logs use `bundle exec ruby bin/run_matrix --main --no-dashboard`. Redirected output, dumb terminals and rendering errors also select text logs. On macOS the foreground supervisor uses `caffeinate -i` when available. Keep the terminal open until exit.
 
 Press **Ctrl+C** once or run `bundle exec ruby bin/run_matrix --stop` in a second terminal. For a custom schedule, supply the same `--schedule PATH`. A stop wakes quota waits and retry delays immediately. An in-flight preflight finishes cleanup. A reserved attempt finishes the solver, any internal critique and revision, grading, artifact writes and CSV export. A stop never schedules a retry. The caller waits for cleanup and release of the schedule lock. Only a clean exit acknowledges **STOPPED SAFELY**. A stopped run needs an explicit restart. A second invocation cannot take over the same lock.
 
@@ -260,7 +240,7 @@ The runner checks `agy usage` once more for each solver, critic or revision time
 | What the runner sees at the deadline | What happens next |
 | --- | --- |
 | Explicit CLI exhaustion diagnostic and at least one empty quota window | Preserve the ungraded attempt. Wait for capacity and start the same ticket, mode and repetition from scratch with a fresh 90 minutes, subject to the shared retry limit. |
-| Ordinary timeout with both windows positive, no reset crossed and no throttling signal | Keep the existing deadline and grading rules. A critic failure remains ungraded. |
+| Ordinary timeout with both windows positive, no reset crossed and no throttling signal | Grade the available submission. Preserve a partial review without treating it as approval. A technical review failure remains ungraded. |
 | Zero balance alone, an unavailable reading, a possible reset or other inconclusive evidence | Stop ungraded. Restarting the command leaves the attempt blocked. |
 
 For an ambiguous stop, preserve the attempt directory. Inspect `timeout_quota.json` and the relevant private log (`agent.log`, `critic.log` or `revision.log`) against the [protocol](docs/protocol-v1.0.md#quota-at-a-deadline). The receipt in `saved.json` includes a SHA-256 digest of the timeout record. Document the evidence and any deviation before continuing. Do not delete attempts, edit receipts or rerun a graded solution. A normal quota wait is safe to interrupt with Ctrl+C and resume later.
@@ -268,10 +248,10 @@ For an ambiguous stop, preserve the attempt directory. Inspect `timeout_quota.js
 ### After completing the series
 
 ```sh
-bundle exec ruby analysis/verify_sessions.rb work/matrix-runs > work/sessions.jsonl
-bundle exec ruby bin/audit work/matrix-runs
+bundle exec ruby analysis/verify_sessions.rb work/high-02/matrix-runs > work/high-02/sessions.jsonl
+bundle exec ruby bin/audit work/high-02/matrix-runs
 bundle exec ruby bin/run_matrix --export-only
-bundle exec ruby bin/analyze work/runs.csv
+bundle exec ruby bin/analyze work/high-02/runs.csv
 ```
 
 Reconcile all attempts and missing measurements. Preserve the bound schedule, protocol archive, all trial directories, both CSVs, session checks, audit and analysis outputs in a private checksummed archive. Store an independent copy before preparing aggregate results. The blind review and its rehearsal belong to stage 2.
@@ -282,7 +262,7 @@ The authoritative session data lives in `agent.result.json` and `critic_session.
 
 Run calibration, browser probes, other Docker tests and model inference sequentially. Use the first valid verifier result for every ticket. A technical error before grading permits verification of the same archived patch. A valid zero, partial score or pass is final. Browser delays can affect single grades. `bin/analyze` prints the primary comparison of all 20 tickets and a sensitivity comparison excluding the four Selenium tickets (16 tickets and 48 trials per mode). Both use the same CSV.
 
-The [storage cursor supplement](docs/protocol-v1.0-addendum-01.md) prescribes one additional offline grade only for isolated failures matching the specified UUID signature and source exclusions. Run it after the primary export on the registered installation. Its outputs are separate, and it never changes the primary result. A replication has a different series identity and cannot write results under that registration.
+The [storage cursor supplement](docs/protocol-v1.0-addendum-01.md) prescribes one additional offline grade only for isolated failures matching the specified UUID signature and source exclusions. Run it after the primary export on the registered installation. For this registration the historical supplement's work paths are relative to `work/high-02/`. Its outputs are separate, and it never changes the primary result. A replication has a different series identity and cannot write results under that registration.
 
 ```sh
 bundle exec ruby analysis/storage_sensitivity.rb --plan
@@ -291,18 +271,14 @@ bundle exec ruby analysis/storage_sensitivity.rb --run
 
 The audit starts with the four common checkers on each graded final patch after database migration. Mode 3 regenerates the final DSL and runs Sorbet as well. The three account migration outcomes come from the original hidden checks. A visible failure leaves those checks unrun. The standalone rollout probe in `test/replay_test.rb` is for setup diagnostics only.
 
-The audit verifies each snapshot digest, runs the visible suite on distinct pre-fix patches and reproduces only the checks that raised alerts. The same patch in the same trial and execution context can reuse a measurement. Hook and batch results stay separate. Each event still requires its own delivery evidence and a match for all reported findings. The beyond-green subset requires passing visible tests before the fix, a resolved finding and a positive final score. A prose objection needs human review even after a score increase.
-
-For Hooks, Batch and Sorbet, read the [individual warning outcomes](docs/protocol-v1.0.md#individual-warnings) in `audit.json` under `interventions`. Use `finding_cleared` for the specific warning, `checker_clean` for the issuing tool and `trial_solved` for the benchmark outcome. For example, a corrected association and an unrelated unused variable can give `true`, `false`, `true`. Keep unknown clearance separate from a warning that persisted. Use `runs.csv` for trial comparisons.
-
-For Batch, a missing Database Consistency alert can reflect how Rails prepared the test database. The [protocol](docs/protocol-v1.0.md#database-dependent-batch-alerts) specifies when the auditor can check the same draft and submission using the test schema. The `database_replays` field preserves the migration observation, trigger and available schema measurements. Retain `agent.result.json` with the checkpoint. This diagnostic leaves grades and the uniform final scans unchanged.
+For Sorbet, Batch and Hooks the unit of comparison is a submission at two time points. Each voluntary check and early hook keeps its own snapshot and delivery history. The auditor replays the first submission's visible suite and applicable checks as needed. Identical inputs within a trial share a measurement. See `submissions`, `observations`, `first_visible` and `type_changes` in `audit.json`. The independent final scan remains separate. A schema replay for Batch or Hooks requires matching recorded database evidence. Both measurements survive. A score change does not establish resolution of a critic's objection.
 
 To resume an interrupted audit, run the same `bin/audit` command. It reuses completed reports and successful measurements saved in `audit-progress.json`. An input or checksum mismatch stops reuse. Preserve the evidence and investigate before continuing. Never clear a checkpoint to obtain a different result. Review incomplete audits before reporting.
 
-We record successful guide reads, verification calls, hook events, delivery evidence, subsequent edits and remaining warnings. Missing evidence stays unknown. A delivered warning can remain unresolved for many reasons. We cannot infer intent from a transcript. Test weakening and suppression flags are heuristics. Policy scores depend on protected paths and recorded blocks. The hooks cover configured file calls and synchronous shell changes to selected Ruby files. Unobserved or asynchronous edits can escape detection.
+We record successful guide reads, verification calls, hook events, delivery evidence, subsequent edits and remaining warnings. Missing evidence stays unknown. A delivered warning can remain unresolved for many reasons. We cannot infer intent from a transcript. Test weakening and suppression flags are heuristics. Policy scores depend on confirmed protected changes. A blocked write is recorded separately. A later reconciliation can detect background edits without identifying their author. A stopped turn alone cannot establish that a child conversation has ended.
 
 ## Interpretation fixed before the main study
 
 The primary outcome is positive reward under assignment to each mode. A full score is a separate outcome. Report confirmed solutions among 60 scheduled attempts per mode, the number graded and missing, and the mean of task-level mean rewards among observed tasks. Treat missing grades as zero **confirmed successes** for the primary contrasts and their intervals. Show worst-case bounds in both directions. Never put a fabricated numerical reward in the CSV.
 
-Compare each of five arms against the same baseline with an exact two-sided sign-flip test on task differences and Holm adjustment. Resample matched repetitions within tasks and whole tasks separately. Report time ratios on tasks with measured times in both arms. Skill usage, hook receipt and fixes are descriptive. The study has 20 tasks and three repeats per cell. Small effects can remain undetected. A non-significant result cannot establish equivalence. Model identifiers cannot guarantee stable provider weights. Leave missing prices blank and report tokens and interrupted costs separately.
+Compare each of five arms against the same baseline with an exact two-sided sign-flip test on task differences and Holm adjustment. Resample matched repetitions within tasks and whole tasks separately. Report time ratios on tasks with measured times in both arms. A secondary paired estimate reports Hooks minus Batch outside the Holm family. Exposure, measured transitions and resource counts are descriptive. The study has 20 tasks and three repeats per cell. Small effects can remain undetected. A non-significant result cannot establish equivalence. Model identifiers cannot guarantee stable provider weights. Leave missing prices blank and report tokens and interrupted costs separately.
