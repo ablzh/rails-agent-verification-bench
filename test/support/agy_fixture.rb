@@ -102,6 +102,11 @@ class InMemoryRunner
       lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR", usage: usage, error: "Model quota exceeded" })
       return Receipt.new(lines.join("\n"), 60, 1)
     end
+    if kind == :critic && Thread.current[:reply] == :broken_review
+      lines << JSON.generate(event: "result", result: { conversation_id: id, status: "ERROR",
+        usage: usage, error: "Transport interrupted", response: "APPROVED" })
+      return Receipt.new(lines.join("\n"), 60, 1)
+    end
     if kind == :critic && Thread.current[:reply] == :timeout
       return Receipt.new(lines.join("\n"), 300, 124)
     end

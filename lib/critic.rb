@@ -13,26 +13,39 @@ module VerificationModes
         The project is read-only. You may run diagnostics and visible tests. Use /tmp for scratch files.
         Look for concrete defects, regressions and missing requirements.
         If there are no confirmed objections, reply with the single word APPROVED.
-        Otherwise return only the objections. For each, use these four lines in order.
-        Location: file and line or identifiable code
-        Trigger: conditions under which the problem occurs
-        Impact: observable consequence
-        Fix: suggested correction
+        Otherwise explain the issues in your own words. Where possible, point to the
+        affected code, the conditions that trigger the defect, its impact and a possible fix.
 
         === TICKET ===
         #{task.instruction}
       PROMPT
     end
 
-    # This validates the presence of a complete report. Validity of the
-    # underlying objections still requires the planned manual assessment.
+    # Only the standalone approval token has special meaning. Keep the
+    # original response, including whitespace, for the solver and the audit.
     def self.verdict(text)
-      return "approved" if text == "APPROVED"
-      labels = text.lines.filter_map do |line|
-        line[/\A[\s*>#\d.)-]*(location|trigger|impact|fix)[*\s]*:[*\s]*[^*\s]/i, 1]&.downcase
-      end
-      return if labels.empty? || labels.each_slice(4).any? { |group| group != %w[location trigger impact fix] }
-      "objections"
+      return unless text.is_a?(String) && text.match?(/[^[:space:]]/)
+      token = text.strip.sub(/\A\#{1,6}\s+/, "").delete_suffix(".").strip
+      wrapper = token.match(/\A(\*{1,3}|_{1,3}|`{1,3})\s*(APPROVED\s*\.?)\s*\1\z/)
+      token = wrapper[2] if wrapper
+      token.match?(/\AAPPROVED\s*\.?\z/) ? "approved" : "objections"
+    end
+
+    def self.final_response(raw)
+      results = raw.fetch("streams").fetch(-1).select { |r| r["event"] == "result" }
+      result = results.first&.fetch("result", nil)
+      raise "Incomplete reviewer stream" unless results.one? && result && result["status"] == "SUCCESS" &&
+        result["conversation_id"] == raw.fetch("conversation_id") && !result["error"]
+      result["response"]
+    end
+
+    def self.handoff(critique)
+      <<~PROMPT
+        An independent reviewer inspected your implementation. Evaluate these observations
+        against the ticket, address justified issues and run the visible tests as useful.
+
+        #{critique}
+      PROMPT
     end
 
     def review(task, env, prompt, &log)
@@ -114,9 +127,9 @@ module VerificationModes
           return response
         end
         raise "Incomplete reviewer prompt" unless report["complete_prompt"]
-        text = raw.fetch("streams").last.reverse.find { |r| r["event"] == "result" }&.dig("result", "response").to_s.strip
+        text = Reviewer.final_response(raw)
         verdict = Reviewer.verdict(text)
-        raise "Missing or incomplete reviewer verdict" unless verdict
+        raise "Empty reviewer response" unless verdict
         report["critique"] = text
         report["verdict"] = verdict
       end
@@ -127,12 +140,7 @@ module VerificationModes
       end
       report["status"] = "no_revision_time"
       return response unless env.remaining.positive?
-      text = <<~PROMPT
-        An independent reviewer inspected your implementation. Evaluate these observations
-        against the ticket, address justified issues and run the visible tests as useful.
-
-        #{report.fetch("critique")}
-      PROMPT
+      text = Reviewer.handoff(report.fetch("critique"))
       revised = revise(task, env, initial, text)
       report["status"] = revised.error? ? "revision_error" : "revision_triggered"
       report["revision_status"] = revised.outcome.status.to_s

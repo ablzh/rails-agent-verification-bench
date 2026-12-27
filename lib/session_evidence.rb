@@ -166,10 +166,14 @@ module SessionEvidence
     prompts = reviewer.fetch("transcript").select { |row| row["type"] == "USER_INPUT" }
     raise "Changed review prompt" unless prompts.one? &&
       Digest::SHA256.hexdigest(Delivery.request(prompts.first.fetch("content"))) == review["prompt_sha256"]
-    text = reviewer.fetch("streams").last.reverse.find { |e| e["event"] == "result" }&.dig("result", "response").to_s.strip
+    critic = VerificationModes::Reviewer
+    text = critic.final_response(reviewer)
+    verdict = critic.verdict(text)
+    statuses = verdict == "approved" ? ["completed_approved"] : %w[revision_triggered no_revision_time]
     raise "Invalid reviewer verdict" unless review["complete_prompt"] && text == review["critique"] &&
-      VerificationModes::Reviewer.verdict(text) == review.fetch("verdict") &&
-      (text == "APPROVED" ? status == "completed_approved" && review["verdict"] == "approved" :
-        %w[revision_triggered no_revision_time].include?(status) && review["verdict"] == "objections")
+      verdict && verdict == review.fetch("verdict") && statuses.include?(status)
+    if status == "revision_triggered"
+      raise "Changed reviewer handoff" unless File.read("#{dir}/feedback.txt") == critic.handoff(text)
+    end
   end
 end

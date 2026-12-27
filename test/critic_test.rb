@@ -39,13 +39,51 @@ end
 _, _, calls = simulate_review(profile, task, 4200, OBJECTION, setup: 420)
 raise calls.inspect unless calls.last == [:revision, 480]
 [[600, "APPROVED", "completed_approved"], [600, "", "review_error"],
- [600, "Still reviewing", "review_error"], [600, OBJECTION.lines.take(3).join, "review_error"],
+ [600, "   \n", "review_error"], [600, :broken_review, "review_error"],
  [600, :empty, "skipped_empty_diff"], [600, :timeout, "review_timeout"],
  [5400, "APPROVED", "no_review_time"], [5100, OBJECTION, "no_revision_time"],
  [5370, "APPROVED", "preparation_timeout"]].each do |duration, reply, expected|
   result, report, calls = simulate_review(profile, task, duration, reply, setup: duration == 5370 ? 30 : 0)
   raise report.inspect unless report["status"] == expected && result.error? == (expected == "review_error") && !calls.assoc(:revision)
 end
+def verify_result(result)
+  Dir.mktmpdir do |dir|
+    result.artifacts.merge("agent.result.json" => result.raw_result).each do |name, data|
+      FileUtils.mkdir_p(File.dirname("#{dir}/#{name}"))
+      File.binwrite("#{dir}/#{name}", data)
+    end
+    SessionEvidence.verify_phases!(dir, 6, MODEL)
+    yield dir if block_given?
+  end
+end
+
+["APPROVED", " \n **APPROVED**. ", "`APPROVED.`", "### APPROVED .", "```\nAPPROVED\n```"].each do |answer|
+  res, report, calls = simulate_review(profile, task, 600, answer)
+  raise report.inspect unless report["status"] == "completed_approved" && report["critique"] == answer && calls.size == 2
+  verify_result(res)
+end
+["NOT APPROVED", "APPROVED. Fix the scope.", "APPROVED\n- Missing access check",
+ "  The update accepts an empty token.\n\nReject it. \n", OBJECTION.lines.take(3).join,
+ "Impact: no output", "Still reviewing", "~~APPROVED~~", "APPROVED?"].each do |answer|
+  res, report, calls = simulate_review(profile, task, 600, answer)
+  raise report.inspect unless report["status"] == "revision_triggered" && report["critique"] == answer &&
+    calls.map(&:first) == %i[initial critic revision] && res.artifacts.fetch("feedback.txt").end_with?("#{answer}\n")
+  verify_result(res) do |dir|
+    # Even a matching prompt and receipt cannot replace the native verdict.
+    raw = Results.read("#{dir}/agent.result.json")
+    raw["transcript"].find { |e| e["type"] == "USER_INPUT" }["content"] = "shortened"
+    File.write("#{dir}/agent.result.json", JSON.generate(raw))
+    File.write("#{dir}/feedback.txt", "shortened")
+    begin
+      SessionEvidence.verify_phases!(dir, 6, MODEL)
+      raise "Changed handoff accepted"
+    rescue RuntimeError => e
+      raise unless e.message == "Changed reviewer handoff"
+    end
+  end
+end
+puts "Formatted approval, unstructured criticism, mixed replies and exact handoff verified"
+
 late_upload, late_status, invocation = simulate_review(profile, task, 5099, OBJECTION, upload: 1)
 late_phases = JSON.parse(late_upload.artifacts.fetch("phases.json"))
 raise "Phantom revision" if invocation.assoc(:revision) || late_status["status"] != "no_revision_time" ||
