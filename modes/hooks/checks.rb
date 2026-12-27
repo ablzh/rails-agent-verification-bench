@@ -62,16 +62,23 @@ module HookChecks
       ctx = context(payload)
       now = files(base)
       state = DatabaseState.read
-      paths, owner, selected, postponed = locked do
+      paths, owner, selected, postponed, conflict = locked do
         path = before_path(payload)
         prior = JSON.parse(File.read("#{QUEUE}/last")) if File.file?("#{QUEUE}/last")
-        before = JSON.parse(File.read(path)) if !reconcile && File.file?(path)
+        prepared = JSON.parse(File.read(path)) if !reconcile && File.file?(path)
+        before = prepared&.fetch("tree")
         File.delete(path) if before
         next if reconcile && !prior
         prev = prior || before || now
         delta = changed(prev, now)
         attributed = before && changed(before, now)
-        author = ctx["author"] if attributed && (delta - attributed).empty?
+        # Another outstanding tool can contribute to this exact delta. A
+        # shared workspace cannot prove which shell command wrote each byte.
+        conflict = before && !delta.empty? && Dir["#{QUEUE}/before-*.json"].any? do |other|
+          pending = JSON.parse(File.read(other))
+          pending["author"] != ctx["author"] && delta.any? { |p| pending["tree"][p] != now[p] }
+        end
+        author = ctx["author"] if !conflict && attributed && (delta - attributed).empty?
         if !reconcile && !before && !prior
           args = payload.dig("toolCall", "args") || {}
           edited = args["Path"] || args["TargetFile"]
@@ -93,13 +100,13 @@ module HookChecks
           File.delete(deferred) if old
         end
         write("#{QUEUE}/last", now)
-        [delta, author, tools, waiting]
+        [delta, author, tools, waiting, conflict]
       end
       return unless paths
       id = "diag-#{SecureRandom.hex(10)}"
       version = key(now, state)
       fields = ctx.merge("author" => owner, "paths" => paths, "version" => version, "database" => state,
-        "diag_id" => id, "snapshot_id" => id, "phase" => "hook", "reconciled" => reconcile,
+        "concurrent_edits" => !!conflict, "diag_id" => id, "snapshot_id" => id, "phase" => "hook", "reconciled" => reconcile,
         "selected" => selected, "deferred" => postponed ? ["database_consistency"] : [],
         "started_at" => Time.now.utc.iso8601(6))
       if closing
@@ -131,7 +138,7 @@ module HookChecks
       if unchanged && owner && !owner.empty?
         pending(item.merge("pages" => Feedback.pages(report)))
       else
-        emit("diagnostic_skipped", item, reason: unchanged ? "unknown_author" : "stale")
+        emit("diagnostic_skipped", item, reason: unchanged ? (conflict ? "concurrent_edits" : "unknown_author") : "stale")
       end
     end
   end

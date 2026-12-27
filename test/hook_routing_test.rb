@@ -68,9 +68,18 @@ Dir.mktmpdir("routes") do |tmp|
     call.call("post_tool_use", "root", "4")
     File.write("app/services/renamed.rb", "background")
     raise unless call.call("pre_invocation", "root").empty?
+    # Neither concurrent shell command uniquely explains the whole new tree.
+    call.call("pre_tool_use", "alice", "5")
+    call.call("pre_tool_use", "bob", "5")
+    File.write("app/services/conflict.rb", "mixed")
+    File.write("app/services/other.rb", "mixed")
+    call.call("post_tool_use", "alice", "5")
+    call.call("post_tool_use", "bob", "5")
+    raise "Ambiguous author" unless call.call("pre_invocation", "alice").empty? && call.call("pre_invocation", "bob").empty?
     data = File.readlines("#{HookPaths::DIR}/events.jsonl").map { |line| JSON.parse(line) }
     raise data.select { |x| x["error"] }.inspect if data.any? { |e| e["event"].end_with?("_error") }
     checks = data.select { |e| e["checkers"] }
+    raise unless checks.any? { |e| e["paths"].size == 2 && e["concurrent_edits"] && e["author"].nil? && e["paths"].include?("app/services/conflict.rb") }
     raise unless checks.any? { |e| e["paths"].sort == %w[app/services/renamed.rb app/services/x.rb] }
     raise unless data.any? { |e| e["reason"] == "unknown_author" } && data.any? { |e| e["reason"] == "stale" }
     raise unless data.count { |e| e["event"] == "diagnostic_sent" } == 2

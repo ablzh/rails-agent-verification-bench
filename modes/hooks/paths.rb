@@ -94,7 +94,7 @@ module HookPaths
     locked do
       path = before_path(payload)
       raise "Duplicate tool key" if File.exist?(path)
-      write(path, tree)
+      write(path, "author" => context(payload)["author"], "tree" => tree)
     end
   end
 
