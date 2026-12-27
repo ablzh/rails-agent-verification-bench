@@ -6,6 +6,7 @@
 require "bundler/setup"
 require "optparse"
 require_relative "../lib/series"
+require_relative "../lib/hook_readiness"
 
 bench = "work/high-02/bench-ready"
 calibration = pilot = nil
@@ -73,9 +74,8 @@ if pilot
     hook_log = Results.events("#{dir}/hooks/events.jsonl")
     checks = Results.events("#{dir}/verify/events.jsonl")
     audit = Results.read("#{dir}/audit.json")
-    sent = hook_log.select { |e| e["event"] == "diagnostic_sent" }.map { |e| e["diag_id"] }
     findings = Results.read("#{dir}/delivery.json")
-    missed = findings.count { |item| item["receipts"].empty? && (item["phase"] == "first" || sent.include?(item["id"])) }
+    missed = findings.count { |item| item["receipts"].empty? && item["phase"] == "first" }
     errors << "incomplete automatic feedback" if missed.positive?
     errors << "incomplete hook execution" if Array(meta["hook_errors"]).any?
     errors << "unexpected protected change" unless Array(meta["tampered_files"]).empty?
@@ -100,9 +100,12 @@ if pilot
         errors << "missing type coverage" unless scope["covered"].to_i == scope["applicable"] && scope["rbi"] == "fresh"
       end
     when 5
-      errors << "no hook observed" unless hook_log.any? { |e| e["event"] == "hook_planned" }
-      errors << "unobserved change" if hook_log.any? { |e| e["event"] == "hook_missed" && e["selected"].any? }
-      errors << "missing author identity" if hook_log.any? { |e| e["checkers"] && !e["reconciled"] && !e["author"] }
+      root = Results.read("#{dir}/agent.result.json").fetch("conversation_id")
+      evidence = HookReadiness.evaluate(hook_log, findings, root:, first_at: phases["first_at"])
+      puts "Early Hooks execution #{evidence[:execution]} (#{evidence[:early_runs]} tools), " \
+           "delivery #{evidence[:delivery]} (#{evidence[:early_receipts]} items)"
+      errors.concat(evidence[:errors])
+      errors << "early checks not exercised" if evidence[:execution] == "NOT EXERCISED"
     when 6
       errors << "no initial grade" if row[:critic_initial_reward].nil?
       errors << "review not exercised" unless %w[revision_triggered completed_approved].include?(row[:critic_status])

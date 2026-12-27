@@ -21,6 +21,10 @@ module MemorySession
       Thread.current[:prompt].each { |s| transcript << { "type" => "USER_INPUT", "content" => s } }
       Thread.current[:prompt] = nil
     end
+    Array(Thread.current[:hook_messages]).each do |page|
+      transcript << { "type" => "SYSTEM_MESSAGE", "status" => "DONE", "content" => page }
+    end
+    Thread.current[:hook_messages] = nil
     transcript << { "step_index" => transcript.size, "type" => "PLANNER_RESPONSE", "model" => MODEL,
                     "input_tokens" => 10, "cache_read_tokens" => 20, "output_tokens" => 5 }
     { "conversation_id" => id, "transcript" => transcript, "database" => Base64.strict_encode64("SQLite format 3\0"), "subagents" => {} }

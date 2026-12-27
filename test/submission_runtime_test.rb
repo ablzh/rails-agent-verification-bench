@@ -3,6 +3,7 @@
 # Run the submission path with real Docker checkers and a synthetic CLI.
 # The offline runner has no network, subscription file or model access.
 require_relative "support/agy_fixture"
+require_relative "../lib/hook_readiness"
 
 STDOUT.sync = true
 
@@ -17,7 +18,7 @@ module OfflineResponse
 
   def edit(command)
     if mode == 5
-      event = { conversationId: ID, rootConversationId: ID, stepIdx: calls.calls.length,
+      event = { conversationId: ID, rootConversationId: ID, stepIdx: calls.calls.length, invocationNum: calls.calls.length,
         toolCall: { name: "run_command", id: "edit-#{calls.calls.length}", args: { CommandLine: command } } }
       input = Shellwords.escape(JSON.generate(event))
       shell("echo #{input} | ruby /opt/verify/hooks/pre_tool_use.rb")
@@ -25,7 +26,8 @@ module OfflineResponse
     shell(command)
     if mode == 5
       shell("echo #{input} | ruby /opt/verify/hooks/post_tool_use.rb")
-      shell("echo #{input} | ruby /opt/verify/hooks/pre_invocation.rb")
+      output = JSON.parse(shell("echo #{input} | ruby /opt/verify/hooks/pre_invocation.rb"))
+      Thread.current[:hook_messages] = Array(output["injectSteps"]).map { |s| s.dig("systemMessage", "systemMessage") }
     end
   end
 
@@ -78,8 +80,11 @@ task = config.tasks.find { |t| t.name == "ft-card-reactions" }
       raise "Unexpected type usage" unless initial == (mode == 3 ? 0 : nil)
       raise "No applicable files must have no total" unless columns.fetch("final_sorbet_untyped_usages").nil?
       if mode == 5
-        logs = Results.events("#{dir}/hooks/events.jsonl").select { |e| e["checkers"] }
+        events = Results.events("#{dir}/hooks/events.jsonl")
+        logs = events.select { |e| e["checkers"] }
         raise "Expected an edit hook in each phase" unless logs.size == 2 && logs.last["event"] == "hook_clean"
+        evidence = HookReadiness.evaluate(events, Results.read("#{dir}/delivery.json"), root: ID, first_at: phases["first_at"])
+        raise evidence.inspect unless evidence.values_at(:execution, :delivery) == %w[PASS PASS] && evidence[:early_runs] == 4
       end
       puts "Mode #{mode}: #{rows.size} first diagnostics delivered once, #{env.reruns} voluntary runs, fresh final scan"
     end
