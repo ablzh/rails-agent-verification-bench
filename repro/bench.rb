@@ -7,7 +7,7 @@ module Repro
   # Derived from the prepared v1 bench. Only a single digest leaves work/.
   # Series.inputs first validates each baseline against its own image and task.
   # This comparison never binds a schedule or writes to either environment.
-  BENCH_SHA256 = "6c462599250a220efa338e19babf575864e081bb4b36bf6f56e8bab1a8b9fbdd"
+  BENCH_SHA256 = "adca721fd8787599cc17d1e1b34f893f263d85ded2e71346f9a53d9cbec19eff"
   module_function
 
   def findings(baseline)
