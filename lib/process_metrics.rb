@@ -107,6 +107,24 @@ module ProcessMetrics
     receipts
   end
 
+  # With --track-untyped=everywhere, Sorbet omits a zero counter. Files
+  # below typed: true can omit it too. Require a complete, checked file table.
+  def untyped_usages(scope)
+    levels, files = scope.values_at("levels", "actual")
+    return unless levels.is_a?(Hash) && !levels.empty? && files.is_a?(Hash)
+    return unless scope["rbi"] == "fresh" && scope["applicable"] == levels.size &&
+      scope["covered"] == levels.size && files.size == levels.size
+
+    levels.keys.sum do |path|
+      row = files[path]
+      return unless row.is_a?(Hash) && row["path"].to_s.delete_prefix("./") == path &&
+        %w[True Strict Strong].include?(row["strict"])
+      count = row.fetch("untyped_usages", 0)
+      return unless count.is_a?(Integer) && count >= 0
+      count
+    end
+  end
+
   def columns(audit, hooks, verify, phases, delivery, meta)
     valid = delivery.select { |item| item["receipts"].any? }
     reports = hooks.select { |e| e["checkers"] }
@@ -152,16 +170,15 @@ module ProcessMetrics
       results["#{name}_later_edit_observed"] = items.count { |row| row["receipts"].any? { |m| m["later_edit"] } }
     end
     %w[first final].each do |stage|
-      event = verify.find { |r| r["snapshot_id"] == phases[stage] }
-      scope = event&.fetch("checkers")&.find { |c| c["checker"] == "sorbet" }&.dig("coverage") || {}
+      event = phases[stage] && verify.find { |r| r["snapshot_id"] == phases[stage] }
+      checker = event&.fetch("checkers")&.find { |c| c["checker"] == "sorbet" }
+      scope = checker&.fetch("coverage", nil) || {}
       %w[applicable changed_rb_files source_typed_applicable covered excluded prior_signatures signatures untyped unsafe rbi].each do |name|
         results["#{stage}_sorbet_#{name}"] = scope[name]
       end
-      values = scope.fetch("actual", {}).values.map { |f| f&.fetch("untyped_usages", nil) }
       # All modes share the same CSV header, including pending cells.
-      # A partial file table has no total. A measured zero stays numeric.
-      results["#{stage}_sorbet_untyped_usages"] = if !values.empty? && values.size == scope["applicable"] && values.all?(Numeric)
-        values.sum
+      results["#{stage}_sorbet_untyped_usages"] = if checker && !checker["error"] && event["unchanged_during_check"]
+        untyped_usages(scope)
       end
     end
     results

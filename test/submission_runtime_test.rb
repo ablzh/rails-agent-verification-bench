@@ -71,6 +71,11 @@ task = config.tasks.find { |t| t.name == "ft-card-reactions" }
         phases["first_sha256"] != phases["final_sha256"] && File.zero?("#{dir}/final.patch")
       rows = Results.read("#{dir}/delivery.json").select { |r| r["phase"] == "first" }
       raise "Incomplete automatic feedback" unless rows.size >= 2 && rows.all? { |r| r["receipts"].one? }
+      columns = ProcessMetrics.columns({}, [], reports, phases, [], { "mode_number" => mode })
+      raise "Submission changed the CSV schema" unless columns.keys == ProcessMetrics.columns({}, [], [], {}, [], {}).keys
+      initial = columns.fetch("first_sorbet_untyped_usages")
+      raise "Unexpected type usage" unless initial == (mode == 3 ? 0 : nil)
+      raise "No applicable files must have no total" unless columns.fetch("final_sorbet_untyped_usages").nil?
       if mode == 5
         logs = Results.events("#{dir}/hooks/events.jsonl").select { |e| e["checkers"] }
         raise "Expected an edit hook in each phase" unless logs.size == 2 && logs.last["event"] == "hook_clean"

@@ -108,8 +108,11 @@ class Lemans::Trial
       if n == 3
         save("phases.json", { first: "a", final: "b" })
         reports = %w[a b].map.with_index do |id, i|
-          coverage = { applicable: 1, actual: { "app/model.rb" => { untyped_usages: i } } }
-          JSON.generate(snapshot_id: id, checkers: [{ checker: "sorbet", coverage: }])
+          file = { path: "./app/model.rb", strict: "True" }
+          file[:untyped_usages] = i if i.positive?
+          coverage = { applicable: 1, covered: 1, rbi: "fresh", levels: { "app/model.rb" => "true" },
+            actual: { "app/model.rb" => file } }
+          JSON.generate(snapshot_id: id, unchanged_during_check: true, checkers: [{ checker: "sorbet", coverage: }])
         end
         save("verify/events.jsonl", reports.join("\n") + "\n")
       end

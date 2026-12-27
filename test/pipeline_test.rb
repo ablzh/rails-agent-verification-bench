@@ -55,13 +55,15 @@ Dir.mktmpdir do |tmp|
     File.write("#{dir}/phases.json", JSON.generate(snapshots))
     File.open("#{dir}/verify/events.jsonl", "w") do |log|
       snapshots.each do |stage, id|
-        actual = { "a.rb" => { untyped_usages: stage == :first ? 7 : 0 },
-                   "b.rb" => { untyped_usages: stage == :first ? 4 : 0 } }
+        actual = { "a.rb" => { path: "./a.rb", strict: "True", untyped_usages: stage == :first ? 7 : 0 },
+                   "b.rb" => { path: "./b.rb", strict: "Strict" } }
+        actual["b.rb"][:untyped_usages] = 4 if stage == :first
         if cell["rep"] == 3
           stage == :first ? actual["b.rb"].clear : actual.delete("b.rb")
         end
-        coverage = { applicable: 2, actual: actual }
-        log.puts JSON.generate(snapshot_id: id, checkers: [{ checker: "sorbet", coverage: }])
+        coverage = { applicable: 2, covered: 2, rbi: "fresh", actual: actual,
+          levels: { "a.rb" => "true", "b.rb" => "strict" } }
+        log.puts JSON.generate(snapshot_id: id, unchanged_during_check: true, checkers: [{ checker: "sorbet", coverage: }])
       end
     end
   end

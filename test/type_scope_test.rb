@@ -2,6 +2,33 @@
 
 require "tmpdir"
 require_relative "../modes/checks/type_check"
+require_relative "../lib/process_metrics"
+
+# File-table JSON omits the counter for a checked file with zero usages.
+# Exercise the same snapshot selection and CSV columns as the runner.
+def usage_column(rows, covered: 2, error: nil, unchanged: true)
+  scope = { "applicable" => 2, "covered" => covered, "rbi" => "fresh",
+    "levels" => { "a.rb" => "true", "b.rb" => "strict" }, "actual" => rows }
+  tool = { "checker" => "sorbet", "coverage" => scope, "error" => error }
+  event = { "snapshot_id" => "draft", "unchanged_during_check" => unchanged, "checkers" => [tool] }
+  columns = ProcessMetrics.columns({}, [], [event], { "first" => "draft" }, [], {})
+  raise "Unexpected final measurement" unless columns.fetch("final_sorbet_untyped_usages").nil?
+  columns.fetch("first_sorbet_untyped_usages")
+end
+
+rows = { "a.rb" => { "path" => "./a.rb", "sigil" => "False", "strict" => "True" },
+         "b.rb" => { "path" => "./b.rb", "strict" => "Strict" } }
+raise "Omitted zeros were lost" unless usage_column(rows) == 0
+rows["b.rb"]["untyped_usages"] = 3
+raise "Omitted zero hid measured counts" unless usage_column(rows) == 3
+raise if usage_column(rows, covered: 1) || usage_column(rows, error: "timeout") || usage_column(rows, unchanged: false)
+raise if usage_column(rows.except("a.rb")) || usage_column(rows.merge("a.rb" => nil))
+[{}, { "strict" => "False" }, { "strict" => "Ignore" }, { "path" => "c.rb" },
+ { "untyped_usages" => nil }, { "untyped_usages" => -1 }, { "untyped_usages" => "0" }].each do |invalid|
+  file = invalid.empty? ? {} : rows["a.rb"].merge(invalid)
+  raise "Unknown usage became a measurement" unless usage_column(rows.merge("a.rb" => file)).nil?
+end
+puts "Omitted zero counters, mixed usage, incomplete coverage and failed checks are distinct"
 
 Dir.mktmpdir do |overlay|
   lock = "PATH\n  remote: /app/saas\nPATH\n  remote: /app/vendor/gems/queenbee\nPATH\n  remote: /usr/local/bundle/gems/foo\n"
