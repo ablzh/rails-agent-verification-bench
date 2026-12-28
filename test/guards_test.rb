@@ -96,6 +96,20 @@ refused(/quota/) { Provider.parse_quota(text + text) }
 refused(/quota/) { Provider.parse_quota(text.sub("Gemini", "Other")) }
 puts "Ambiguous throttles and invalid or duplicate Gemini windows rejected"
 
+weekly = "Gemini\tWeekly Limit Remaining\t0%\t#{reset}\n"
+disabled = "Gemini\tFive Hour Limit Remaining\tdisabled\t\n"
+blocked = Provider.parse_quota(weekly + disabled)
+raise "Invented a numeric 5h reading" unless blocked == [{ label: "5h", disabled: true },
+  { label: "weekly", remaining_pct: 0, reset_at: reset }]
+raise unless Provider.parse_quota(disabled + weekly) == blocked
+[disabled, weekly, weekly + disabled * 2, weekly * 2 + disabled, weekly.sub("0%", "1%") + disabled,
+ weekly + disabled.sub("disabled", "n/a"), weekly + disabled.sub("disabled\t", "disabled\t#{reset}"),
+ weekly.sub(reset, "2001-01-01T00:00:00Z") + disabled, weekly.sub(reset, "") + disabled,
+ weekly.sub("0%\t#{reset}", "disabled\t") + disabled.sub("disabled\t", "0%\t#{reset}")].each do |invalid|
+  refused(/quota/i) { Provider.parse_quota(invalid) }
+end
+puts "Only an explicit weekly zero with a future reset permits a disabled 5h row"
+
 pilot = { "pilot" => "ft-card-reactions", "model" => "gemini-helium-low", "reps" => 1, "total" => 6,
   "cells" => (1..6).map { |n| { "rep" => 1, "task" => "ft-card-reactions", "mode_num" => n } } }
 Series.validate_model!(pilot)

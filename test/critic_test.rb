@@ -91,14 +91,15 @@ raise "Phantom revision" if invocation.assoc(:revision) || late_status["status"]
 _, _, late = simulate_review(profile, task, 5370, :timeout)
 raise unless late.last == [:critic, 30]
 %i[quota_initial quota_critic quota_revision].each do |reply|
-  [[0, 38], [20, 0], [0, 0], [12, 30], ["unknown", 0]].each do |windows|
+  [[0, 38], [20, 0], [0, 0], ["disabled", 0], ["disabled", 9], [12, 30], ["unknown", 0]].each do |windows|
     Thread.current[:remaining], Thread.current[:probes] = windows, 0
     result, _, calls = simulate_review(profile, task, 600, reply)
     raise "Lost diagnostic" unless result.error? && !result.outcome.scored? && result.error.include?("QZ-17")
     raise "Continued after rejection" unless calls.last.first == reply.to_s.delete_prefix("quota_").to_sym
     raise "Expected a single fresh measurement" unless Thread.current[:probes] == 1
     notes = JSON.parse(result.artifacts.fetch("timeout_quota.json"))
-    expected = windows.all?(Integer) && windows.include?(0) ? "quota" : "ambiguous"
+    empty = windows == ["disabled", 0] || (windows.all?(Integer) && windows.include?(0))
+    expected = empty ? "quota" : "ambiguous"
     phase = { quota_initial: "solver", quota_critic: "critic", quota_revision: "revision" }.fetch(reply)
     raise "Invalid quota decision" unless notes.one? && notes.first.values_at("phase", "decision") == [phase, expected]
     next if phase == "solver"

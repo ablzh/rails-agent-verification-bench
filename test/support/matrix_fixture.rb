@@ -37,7 +37,8 @@ def Provider.quota(*)
   trace("quota")
   five, week = SIM.fetch("quota", [[1, 4]]).fetch(@calls - 1, [100, 100])
   reset = ->(t) { (Time.now.utc + t).iso8601 }
-  parse_quota("Gemini\tFive Hour Limit Remaining\t#{five}%\t#{reset.call(2)}\nGemini\tWeekly Limit Remaining\t#{week}%\t#{reset.call(4)}")
+  short = five == "disabled" ? "disabled\t" : "#{five}%\t#{reset.call(2)}"
+  parse_quota("Gemini\tWeekly Limit Remaining\t#{week}%\t#{reset.call(4)}\nGemini\tFive Hour Limit Remaining\t#{short}\n")
 end
 
 FakeTask = Struct.new(:name, :config) do

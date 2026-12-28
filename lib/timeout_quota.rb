@@ -48,24 +48,16 @@ module VerificationModes
       suspect ? :uncertain : :none
     end
 
-    def valid_windows?(windows, at)
-      return false unless windows.is_a?(Array) && windows.size == 2
-      return false unless windows.all? { |w| w.is_a?(Hash) } && windows.map { |w| w[:label] }.sort == %w[5h weekly]
-      windows.all? do |w|
-        w[:remaining_pct].is_a?(Integer) && (0..100).cover?(w[:remaining_pct]) &&
-          w[:reset_at].is_a?(String) && w[:reset_at].match?(/(?:Z|[+-]\d\d:\d\d)\z/) && Time.iso8601(w[:reset_at]) > at
-      end
-    rescue KeyError, TypeError, ArgumentError
-      false
-    end
-
     def decision(signal, before, limits, at, timeout:)
-      return :ambiguous unless valid_windows?(before, at) && valid_windows?(limits, at)
-      return :ambiguous if before.any? { |w| w[:remaining_pct].zero? }
-      empty = limits.any? { |w| w[:remaining_pct].zero? }
+      Provider.validate_quota!(before, at)
+      Provider.validate_quota!(limits, at)
+      return :ambiguous unless before.all? { |w| w[:remaining_pct]&.positive? }
+      empty = limits.any? { |w| w[:remaining_pct] == 0 }
       return :quota if signal == :exhausted && empty
       return :ordinary if timeout && !empty && signal == :none
 
+      :ambiguous
+    rescue Provider::QuotaError
       :ambiguous
     end
 
@@ -76,13 +68,17 @@ module VerificationModes
       VerificationModes.phase(:checking)
       before = Thread.current[:verification_preflight]
       started = Time.now.utc
-      limits = begin
-        Provider.quota(task.config)
+      begin
+        reading = Provider.quota(task.config)
+        now = Time.now.utc
+        raise Provider::QuotaError, "Clock moved backwards during quota probe" if now < started
+        limits = Provider.validate_quota!(reading, now)
+      rescue Provider::QuotaError => error
+        probe_error = error.message
       rescue StandardError
-        nil
+        probe_error = "Quota probe unavailable"
       end
-      now = Time.now.utc
-      limits = nil unless now >= started && valid_windows?(limits, now)
+      now ||= Time.now.utc
       Thread.current[:verification_control]&.event(:quota, windows: limits, measured: now.to_i) if limits
       diagnostic = signal(invocation&.output)
       verdict = decision(diagnostic, before, limits, now, timeout:)
@@ -90,7 +86,7 @@ module VerificationModes
       checks << { phase:, trigger: timeout ? "timeout" : "error", exit_code: invocation&.exit_code,
         signal: diagnostic, http: diagnostic == :exhausted ? HTTP : nil,
         preflight: before, probe_started_at: started.iso8601(6), checked_at: now.iso8601(6),
-        windows: limits, decision: verdict }
+        windows: limits, probe_error:, decision: verdict }
       artifacts["timeout_quota.json"] = JSON.generate(checks)
       return response if verdict == :ordinary || response.error?
 
@@ -108,7 +104,7 @@ module VerificationModes
       note = notes.first
       return :ambiguous unless note[:decision] == "quota"
       checked = Time.iso8601(note.fetch(:checked_at))
-      raise unless Time.iso8601(note.fetch(:probe_started_at)) <= checked && %w[error timeout].include?(note[:trigger])
+      raise unless !note[:probe_error] && Time.iso8601(note.fetch(:probe_started_at)) <= checked && %w[error timeout].include?(note[:trigger])
       raise unless note[:preflight] == JSON.parse(File.read(File.join(dir, "preflight.json")), symbolize_names: true)
       log = File.join(dir, LOGS.fetch(note.fetch(:phase)))
       evidence = signal(File.read(log))

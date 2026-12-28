@@ -74,3 +74,17 @@ raise "Pilot counts or stop command incorrect" unless %w[Technical Pilot 0/6 0/1
 raise if pilot_screen.string.include?("/360")
 pilot.finish(:completed)
 puts "Pilot labels, denominators and stop hint passed"
+
+[true, false].each do |tty|
+  screen = Screen.new
+  screen.size = [26, 92]
+  view = Dashboard.new(enabled: tty, budget: 5400, io: screen)
+  view.event(:quota, windows: [{ label: "5h", disabled: true },
+    { label: "weekly", remaining_pct: 0, reset_at: "2026-12-28T03:39:34Z" }], measured: Time.now.to_i)
+  view.event(:waiting, reason: "quota", until_at: Time.now.to_i + 120)
+  view.refresh
+  raise unless screen.string.include?("5h disabled") && screen.string.include?("weekly 0%") &&
+    screen.string.include?("WAITING FOR QUOTA") && !screen.string.include?("5h 0%")
+  view.finish(:stopped)
+end
+puts "Disabled 5h and weekly zero render in TTY and plain output"

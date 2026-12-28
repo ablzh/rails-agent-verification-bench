@@ -231,14 +231,17 @@ module Series
     until run.stopping?
       run.event(:phase, phase: :checking)
       limits = Provider.quota(config)
+      Provider.validate_quota!(limits, Time.now.utc)
       run.event(:quota, windows: limits, measured: Time.now.to_i)
-      depleted = limits.select { |l| l[:remaining_pct] <= threshold }
+      depleted = limits.select { |l| !l[:disabled] && l[:remaining_pct] <= threshold }
       return limits if depleted.empty?
       at = depleted.map { |l| Time.iso8601(l.fetch(:reset_at)) }.max + RESET_GRACE
       run.event(:waiting, until_at: at.to_i, reason: :quota)
       return false if run.stopping?([at - Time.now, 0].max)
     end
     false
+  rescue Provider::QuotaError => error
+    raise RunControl::Failure, error.message
   rescue StandardError
     raise RunControl::Failure, "Gemini quota or preflight unavailable. Check both reset times, subscription and sandbox."
   end

@@ -185,7 +185,11 @@ end
 
 if options[:quota_check]
   q = Provider.quota(Lemans::Config.load_file(options[:bench]))
-  puts "Quota: #{q.map { |l| "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at]})" }.join(' | ')}"
+  summary = q.map do |l|
+    next "#{l[:label]}=disabled" if l[:disabled]
+    "#{l[:label]}=#{l[:remaining_pct]}% (reset #{l[:reset_at]})"
+  end
+  puts "Quota: #{summary.join(' | ')}"
 end
 puts "Next 6 cells:"
 pending.first(6).each { |c| puts "  #{c['cell_id']}" }

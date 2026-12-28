@@ -77,9 +77,55 @@ sandbox do
     snapshot.call.slice(*original.keys) == original && attempts["execution_series"] == ["fixed"] * 16 + ["amended"] * 2 &&
     rows["series"].uniq == ["fixed"] && rows["execution_series"].take(17) == ["fixed"] * 15 + ["amended"] * 2 &&
     attempts[17]["cell_id"] == plan["cells"][16]["cell_id"] && records.count("grade") == 17
-  File.write(metadata, File.read(metadata).sub("amended", "fixed"))
+  valid = File.binread(metadata)
+  File.write(metadata, valid.sub("amended", "fixed"))
   cli("--export-only", **options, ok: false)
+  File.binwrite(metadata, valid)
   puts "Exact amendment boundary, quota wait, clean retry, both execution IDs and subsequent resume passed"
+
+  # The previous runner retained the rejection but lost the post-error reading.
+  held = cli("--main", "--limit", "34", **options, ok: false,
+    outcomes: ["completed"] * 33 + ["quota"], quota: [[52, 1]] * 34 + [["unknown", 0]])
+  raise held unless held.include?("Unconfirmed CLI interruption") && attempts.size == 52 &&
+    records.count("grade") == 50 && attempts[51]["scored"] == "false"
+  weekly = plan["cells"].fetch(50)
+  raise unless weekly["cell_id"] == "r1__ft-local-time-human-clock__mode4-batch"
+  folder = "#{root}/r1/#{weekly['task']}/#{weekly['mode']}"
+  boundary = { retry_cell: weekly["cell_id"], prior_series: "amended",
+    interrupted_receipt_sha256: Digest::SHA256.file("#{folder}/attempt-001/saved.json").hexdigest,
+    evidence_sha256: QuotaContinuation.evidence_sha256(plan, root, through: 51) }
+  current = registration.merge(weekly_interruption: boundary, continuation_series: "weekly")
+  latest = { fast: true, series: "weekly", amendment: current }
+  previous = snapshot.call
+  csv = rows.take(50).map(&:to_h)
+  probes = records.count("quota")
+  cli("--main", "--limit", "1", **latest, series: "amended", ok: false)
+  %i[evidence_sha256 interrupted_receipt_sha256 prior_series].each do |key|
+    wrong = current.merge(weekly_interruption: boundary.merge(key => "changed"))
+    cli("--main", "--limit", "1", **latest, amendment: wrong, ok: false)
+  end
+  cli("--dry-run", "--no-quota-check", **options, ok: false)
+  preview = cli("--dry-run", "--no-quota-check", **latest)
+  raise preview unless preview.include?("done=50 | pending=310") && preview.include?("2 (quota)") &&
+    preview.lines[3].include?(weekly["cell_id"]) && records.count("quota") == probes
+  # A real weekly zero can only authorize waiting. A missing numeric 5h
+  # balance after the reset must never allow a reservation.
+  cli("--main", "--limit", "1", **latest, quota: [["disabled", 0], ["disabled", 80]], ok: false)
+  raise unless attempts.size == 52 && records.count("solve") == 52 && snapshot.call == previous
+  cli("--main", "--limit", "1", **latest, quota: [[85, 100]])
+  meta = JSON.parse(File.read("#{folder}/attempt-002/attempt.json"))
+  raise unless meta["parent_trial"] == attempts[51]["trial"] && meta["action"] == "quota" && meta["series"] == "weekly" &&
+    attempts[52]["cell_id"] == weekly["cell_id"] && attempts[52]["scored"] == "true" &&
+    attempts[51]["scored"] == "false" && records.count("grade") == 51
+  cli("--main", "--limit", "1", **latest)
+  cli("--export-only", **latest)
+  raise unless attempts[53]["cell_id"] == plan["cells"][51]["cell_id"] && records.count("grade") == 52 &&
+    attempts["execution_series"] == ["fixed"] * 16 + ["amended"] * 36 + ["weekly"] * 2 &&
+    rows["execution_series"].take(52) == ["fixed"] * 15 + ["amended"] * 35 + ["weekly"] * 2 &&
+    rows.take(50).map(&:to_h) == csv && snapshot.call.slice(*previous.keys) == previous && File.binread(schedule) == registered
+  File.open(metadata, "a") { |file| file.puts }
+  cli("--export-only", **latest, ok: false)
+  puts "All 52 archived attempts, 50 grades, both retry boundaries and all three execution IDs verified"
 end
 
 sandbox do
@@ -155,6 +201,20 @@ end
   end
 end
 puts "Positive and unavailable post-error readings blocked retry across restarts"
+
+sandbox do
+  blocked = ["disabled", 0]
+  preview = cli("--dry-run", quota: [blocked])
+  raise preview unless preview.include?("5h=disabled") && preview.include?("weekly=0%")
+  log = cli("--main", "--limit", "1", fast: true, outcomes: %w[quota completed],
+    quota: [[52, 1], blocked, blocked, [0, 100], [10, 99]])
+  raise log unless log.include?("5h disabled") && log.include?("WAITING FOR QUOTA") &&
+    attempts["action"] == %w[start quota] && attempts["scored"] == %w[false true] &&
+    records.count("grade") == 1 && records.count("solve") == 2 && records.count("quota") == 6
+  cli("--export-only")
+  raise unless attempts["trial"].uniq.size == 2 && attempts["cell_id"].uniq.size == 1
+  puts "Weekly stop, masked 5h, subsequent 5h zero and eventual clean retry passed"
+end
 
 sandbox do
   cli("--main", "--limit", "1", fast: true, outcomes: %w[quota verifier_error completed],
@@ -301,6 +361,7 @@ interrupt("revision", :stop)
 interrupt("grade", :int, outcomes: ["verifier_error"])
 interrupt("solve", :stop, outcomes: ["crash"], crash: true)
 interrupt("WAITING FOR QUOTA", :stop, quota: [[1, 0]])
+interrupt("WAITING FOR QUOTA", :stop, quota: [["disabled", 0]])
 interrupt("WAITING FOR QUOTA", :int, tty: true, quota: [[0, 4]])
 interrupt("Retry delay", :stop, outcomes: ["quota"], quota: [[10, 5], [0, 4]])
 interrupt("Retry delay", :int, outcomes: ["quota"], quota: [[10, 5], [0, 4]])

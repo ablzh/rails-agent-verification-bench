@@ -70,27 +70,57 @@ module Provider
     "chown -R solver:solver #{dir} && exec setpriv --reuid=solver --regid=solver --init-groups --no-new-privs env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENAI_USE_VERTEXAI HOME=#{dir} #{command}"
   end
 
+  # Only fixed descriptions and known window labels may reach a receipt or
+  # the terminal. Raw usage output and arbitrary exceptions stay private.
+  class QuotaError < RuntimeError; end
+
+  # Apply the same rules to a fresh reading and to a saved interruption
+  # at its recorded timestamp. A disabled window has no balance or reset.
+  def validate_quota!(windows, at)
+    unless windows.is_a?(Array) && windows.size == 2 && windows.all? { |w| w.is_a?(Hash) } &&
+        windows.map { |w| w[:label] }.sort == %w[5h weekly]
+      raise QuotaError, "Missing or duplicate Gemini quota windows"
+    end
+    weekly = windows.find { |w| w[:label] == "weekly" }
+    windows.each do |w|
+      label = w[:label]
+      if w.key?(:disabled)
+        next if w == { label: "5h", disabled: true } && weekly[:remaining_pct] == 0
+        raise QuotaError, "Invalid disabled quota window (#{label})"
+      end
+      pct = w[:remaining_pct]
+      raise QuotaError, "Invalid remaining quota (#{label})" unless pct.is_a?(Integer) && (0..100).cover?(pct)
+      reset = w[:reset_at]
+      unless reset.is_a?(String) && reset.match?(/(?:Z|[+-]\d\d:\d\d)\z/)
+        raise QuotaError, "Invalid quota reset (#{label})"
+      end
+      raise QuotaError, "Stale quota reset (#{label})" unless Time.iso8601(reset) > at
+    end
+    windows
+  rescue ArgumentError, TypeError
+    raise QuotaError, "Invalid quota reading"
+  end
+
   def parse_quota(text)
     limits = {}
     text.each_line do |line|
-      bucket, label, value, reset = line.chomp.split("\t").map(&:strip)
+      bucket, label, value, reset, *extra = line.chomp.split("\t", -1).map(&:strip)
       next unless bucket&.match?(/\bGemini\b/i)
       key = case label
       when /\A(?:five[ -]hour|5[ -]?h(?:our)?) limit remaining\z/i then "5h"
       when /\Aweekly limit remaining\z/i then "weekly"
       end
       next unless key
-      raise "Invalid remaining quota" unless value&.match?(/\A\d{1,3}%\z/) && value.to_i <= 100
-      raise "Ambiguous Gemini quota" if limits.key?(key)
-      raise "Invalid quota reset" unless reset&.match?(/(?:Z|[+-]\d\d:\d\d)\z/)
-      at = Time.iso8601(reset)
-      raise "Stale quota reset" unless at > Time.now
-      limits[key] = { label: key, remaining_pct: value.to_i, reset_at: at.utc.iso8601 }
+      raise QuotaError, "Ambiguous Gemini quota (#{key})" if limits.key?(key) || extra.any? { |v| !v.empty? }
+      if value == "disabled" && reset.to_s.empty?
+        limits[key] = { label: key, disabled: true }
+      else
+        raise QuotaError, "Invalid remaining quota (#{key})" unless value&.match?(/\A\d{1,3}%\z/) && value.to_i <= 100
+        limits[key] = { label: key, remaining_pct: value.to_i, reset_at: reset }
+      end
     end
-    raise "Missing required Gemini quota windows" unless limits.size == 2
-    limits.values_at("5h", "weekly")
-  rescue ArgumentError
-    raise "Invalid quota reset"
+    windows = validate_quota!(limits.values_at("5h", "weekly"), Time.now)
+    windows.each { |w| w[:reset_at] = Time.iso8601(w[:reset_at]).utc.iso8601 unless w[:disabled] }
   end
 
   def quota(config)
@@ -102,7 +132,7 @@ module Provider
       home = "/run/quota"
       env.upload(auth_file, "#{home}/.gemini/antigravity-cli/antigravity-oauth-token")
       result = env.exec(run_as_solver(home, "agy usage"), timeout: 45)
-      raise "agy usage failed with exit #{result.exit_code}" unless result.success?
+      raise QuotaError, "agy usage failed with exit #{Integer(result.exit_code)}" unless result.success?
       parse_quota(result.output)
     end
   end

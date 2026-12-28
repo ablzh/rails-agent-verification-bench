@@ -36,7 +36,8 @@ module FakeCritic
     Thread.current[:probes] = Thread.current[:probes].to_i + 1
     five, week = Thread.current[:remaining] || [95, 81]
     reset = (Time.now.utc + 3600).iso8601
-    parse_quota("Gemini\tFive Hour Limit Remaining\t#{five}%\t#{reset}\nGemini\tWeekly Limit Remaining\t#{week}%\t#{reset}")
+    short = five == "disabled" ? "disabled\t" : "#{five}%\t#{reset}"
+    parse_quota("Gemini\tFive Hour Limit Remaining\t#{short}\nGemini\tWeekly Limit Remaining\t#{week}%\t#{reset}")
   end
 
   def review_sandbox(*)

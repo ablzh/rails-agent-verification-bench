@@ -119,6 +119,37 @@ Dir.mktmpdir do |dir|
 end
 puts "Stale, missing, duplicate and contradictory archived evidence rejected"
 
+%i[initial critic revision].each do |phase|
+  interrupted = simulate(mode: 6, stall: phase, remaining: ["disabled", 0], diagnostics: [diagnostic])
+  raise unless interrupted.error? && decision(interrupted) == "quota"
+  check_hold(mode: 6, stall: phase, remaining: ["disabled", 0])
+end
+blocked = simulate(stall: nil, failure: true, remaining: ["disabled", 0], diagnostics: [diagnostic])
+note = JSON.parse(blocked.artifacts.fetch("timeout_quota.json")).fetch(0)
+raise unless note["decision"] == "quota" && note["probe_error"].nil? &&
+  note["windows"].first == { "label" => "5h", "disabled" => true } && note["windows"].last["remaining_pct"] == 0
+Dir.mktmpdir do |dir|
+  %w[timeout_quota.json preflight.json].each { |f| File.write("#{dir}/#{f}", blocked.artifacts.fetch(f)) }
+  File.write("#{dir}/agent.log", diagnostic)
+  raise unless quota.archived_decision(dir) == :quota
+end
+check_hold(stall: nil, failure: true, remaining: ["disabled", 0], diagnostics: ["HTTP 429"])
+check_hold(stall: nil, failure: true, remaining: ["disabled", 0], diagnostics: [diagnostic], reset_in: -1)
+masked = { label: "5h", disabled: true }
+zero = both.last.merge(remaining_pct: 0)
+[[masked, both.last], [masked.merge(remaining_pct: 0), zero], [masked.merge(reset_at: zero[:reset_at]), zero],
+ [empty, { label: "weekly", disabled: true }], [masked, zero.merge(reset_at: now.iso8601)]].each do |invalid|
+  raise unless quota.decision(:exhausted, both, invalid, now, timeout: false) == :ambiguous
+end
+raise unless quota.decision(:exhausted, [masked, zero], [empty, zero], now, timeout: false) == :ambiguous
+["disabled", "SECRET_UNKNOWN"].each do |bad|
+  held = check_hold(stall: nil, failure: true, remaining: [bad, 4], diagnostics: [diagnostic])
+  raw = held.artifacts.fetch("timeout_quota.json")
+  reason = JSON.parse(raw).first["probe_error"]
+  raise unless reason && reason.include?("5h") && !raw.include?("SECRET_UNKNOWN")
+end
+puts "Disabled 5h handling, redacted diagnostics, phase checks and receipt replay passed"
+
 %i[initial critic revision].each_with_index do |stall, i|
   timed_out = simulate(mode: 6, stall:, remaining: [0, 20], diagnostics: [diagnostic])
   raise "No quota retry for #{stall}" unless timed_out.error? && decision(timed_out) == "quota"

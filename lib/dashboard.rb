@@ -176,6 +176,7 @@ class Dashboard
   def quota
     return "No reading yet" unless @windows
     @windows.map do |w|
+      next "#{w[:label]} disabled" if w[:disabled]
       "#{w[:label]} #{w[:remaining_pct]}% ↻ #{Time.iso8601(w[:reset_at]).utc.strftime("%b %d %H:%M")}"
     end.join("   ")
   end
