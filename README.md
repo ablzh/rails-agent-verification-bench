@@ -10,7 +10,7 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 The [v1.0 protocol](docs/protocol-v1.0.md) and [validation record](docs/validation-high-02.md) describe a fresh 360-cell series under `work/high-02/`. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
-[High 02 Addendum 01](docs/protocol-v1.0-high-02-addendum-01.md) records a CLI rejection during trial 16 and the exploratory measure added after inspecting the first 15 grades. All 15 grades and 16 initial attempts stay in the archive. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) pins the continuation to the original schedule and identifies the corrected runner.
+[High 02 Addendum 01](docs/protocol-v1.0-high-02-addendum-01.md) records subscription interruptions at cells 16 and 51 and the exploratory measure added after inspecting the first 15 grades. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) binds the continuation to the original schedule, all 52 archived attempts and their 50 grades.
 
 Seven grades and one interrupted attempt from the preliminary run informed the redesign. They stay in the archive and never enter the new sample. The [historical transport addendum](docs/protocol-v1.0-addendum-02.md) applies only to that preliminary series. Preserve its files and tags.
 
@@ -223,7 +223,7 @@ The first live invocation creates and binds `work/high-02/schedule.json`. Do not
 
 ### Run, stop and resume
 
-For the registered High 02 continuation use the same command and original files. The runner checks the addendum and archived attempts before requesting quota. The next eligible attempt for cell 16 is `attempt-002`. It first waits through the regular retry delay, then checks both windows. Keep the original schedule, reservations, receipts, logs and patches in place. The `series` column identifies the schedule and `execution_series` identifies the runner for each selected trial and attempt.
+For the registered High 02 continuation use the same command and original files. The runner checks the addendum and archived attempts before requesting quota. At the second interruption the next eligible attempt is `attempt-002` for cell 51. It first waits through the regular retry delay, then checks both windows. Keep the original schedule, reservations, receipts, logs and patches in place. The `series` column identifies the schedule and `execution_series` identifies the runner for each selected trial and attempt.
 
 In an open terminal at the registered repository root run the following command only when ready to start collecting data.
 
@@ -245,7 +245,9 @@ The agent, internal critic and revision require native subscription OAuth, the p
 
 #### If a CLI call fails or times out
 
-For every failed or timed-out solver, critic or revision call, the runner checks `agy usage` again before grading or advancing. Successful calls and verifier-only retries do not trigger this check. Wording never authorizes a quota retry. The [High 02 addendum](docs/protocol-v1.0-high-02-addendum-01.md) preserves the adjudication for the original cell 16 receipt, which predates post-error measurements.
+For every failed or timed-out solver, critic or revision call, the runner checks `agy usage` again before grading or advancing. Successful calls and verifier-only retries do not trigger this check. Wording never authorizes a quota retry. The [High 02 addendum](docs/protocol-v1.0-high-02-addendum-01.md) records two exceptions restricted to the original receipts for cells 16 and 51.
+
+When `agy usage` reports `weekly 0%` with a future reset and `5h disabled` without a reset, the dashboard shows both values. The weekly reset determines when to check again. A disabled window never grants permission to start. Both windows must return positive numeric balances and valid future resets before a new solver starts. Other disabled combinations stop the series. For a failed post-call measurement, inspect the sanitized `probe_error` in the private `timeout_quota.json`.
 
 | Evidence from the failed or timed-out call | What happens next |
 | --- | --- |
