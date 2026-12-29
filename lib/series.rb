@@ -119,6 +119,7 @@ module Series
     return :done if result.dig("outcome", "scored")
     name = result.fetch("outcome").fetch("name")
     return :reverify if name == "verifier_error" && attempts <= maximum
+    return :reverify if name == "agent_error" && quota == :deadline && attempts == 1 && maximum.positive?
     return :quota if name == "agent_error" && quota == :quota && attempts <= maximum
     if name == "agent_error" && quota == :ambiguous
       raise RunControl::Failure, "Unconfirmed CLI interruption. No grade or retry. Inspect timeout_quota.json and session logs."
@@ -179,6 +180,9 @@ module Series
         if result.dig("outcome", "name") == "agent_error" && result.dig("outcome", "scored") == false
           quota = if QuotaContinuation.historical_interruption?(@plan, cell, path)
             :quota
+          elsif QuotaContinuation.historical_deadline?(@plan, cell, path)
+            QuotaContinuation.verify_deadline_source!(dir)
+            :deadline
           else
             VerificationModes::TimeoutQuota.archived_decision(dir)
           end
@@ -295,10 +299,10 @@ module Series
       return if control.stopping?
       current = inputs(config, plan)
       raise RunControl::Failure, "Series inputs changed while waiting" unless QuotaContinuation.matching_inputs?(plan, current)
-      if op == :quota && QuotaContinuation.registered?(plan)
+      if [:quota, :reverify].include?(op) && QuotaContinuation.registered?(plan)
         QuotaContinuation.verify!(plan, options.fetch(:schedule), options.fetch(:runs_dir))
         receipt_path = File.expand_path("../../saved.json", previous_dir)
-        raise RunControl::Failure, "Quota evidence changed while waiting" unless
+        raise RunControl::Failure, "Attempt evidence changed while waiting" unless
           Results.read(receipt_path) == receipt(previous_dir, previous.fetch("trial"))
       end
       path = File.join(base, format("attempt-%03d", number))
@@ -324,10 +328,23 @@ module Series
     restart = {}
     if op == :reverify
       prior = store.fetch.find { |r| r.id == previous.fetch("trial") }
-      raise RunControl::Failure, "Missing original work" unless prior && prior.verified_step == 1 && File.file?("#{previous_dir}/agent.patch")
+      raise RunControl::Failure, "Missing original work" unless prior && task.steps == 1 && File.file?("#{previous_dir}/agent.patch")
+      raw_status = Results.read("#{previous_dir}/agent.result.json")["outcome"]
+      if raw_status == "agent_error"
+        QuotaContinuation.verify_deadline_source!(previous_dir)
+        if prior.outcome.agent_error?
+          # No verifier ran on the interrupted source. Select the only step
+          # on this in-memory object without inventing a verifier phase.
+          prior.define_singleton_method(:restart_step) do |mode|
+            raise "Verification only" unless mode == :reverify
+            1
+          end
+        end
+      end
+      raise RunControl::Failure, "Unverified restart" unless prior.restart_step(:reverify) == 1
       # Lemans falls back to :completed for an unscored source. Restore
       # the original timeout on this in-memory copy for session verification.
-      if Results.read("#{previous_dir}/agent.result.json")["outcome"] == "agent_timeout"
+      if %w[agent_timeout agent_error].include?(raw_status)
         prior.completed!(:agent_timeout, prior.usage)
       end
       restart = { restart_from: prior, restart_mode: :reverify }

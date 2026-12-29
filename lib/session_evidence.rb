@@ -118,6 +118,18 @@ module SessionEvidence
         end
         raise "Unexpected feedback" unless revised == (phases["reason"] == "findings")
       end
+    elsif mode == 6 && phases["solver"] == "agent_error"
+      # The registered historical attempt stopped before the initial
+      # handoff. Never synthesize a review, submission or timer notice.
+      QuotaContinuation.verify_deadline_source!(dir)
+      review = Results.read("#{dir}/critic.json")
+      record = Results.read("#{dir}/result.json")
+      raise "Unproven deadline adjudication" unless sequence == ["agent"] && phases["elapsed_s"] >= limits &&
+        review["status"] == "skipped_initial_error" && !review["verdict"] &&
+        raw["exit_code"] == 124 && VerificationModes::TimeoutQuota.interrupted_result(raw) &&
+        record.dig("outcome", "name") == "agent_timeout" && record.dig("restarted_from", "mode") == "reverify" &&
+        %w[critic_initial.patch critic_session.json critic.log revision.log final.patch].none? { |name| File.exist?("#{dir}/#{name}") }
+      phases = phases.merge("solver" => "agent_timeout")
     elsif mode == 6
       verify_critic!(dir, phases, raw, model)
     elsif sequence != ["agent"] || !reports.empty? || !hooks.empty?

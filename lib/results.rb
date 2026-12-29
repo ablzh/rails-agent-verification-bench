@@ -49,12 +49,16 @@ module Results
     raise "Inconsistent reward #{dir}" unless data["reward"] == reward
     review = cell["mode_num"] == 6 ? read("#{dir}/critic.json") : {}
     if inputs.dig("code", "lib/submission.rb")
+      require_relative "series" unless defined?(Series)
       evidence = SessionEvidence.verify_phases!(dir, cell["mode_num"], plan.fetch("model"))
       timeouts = []
       timeouts << "solver" if evidence["solver"] == "agent_timeout"
       timeouts << "critic" if review["status"] == "review_timeout"
       timeouts << "revision" if evidence["revision"] == "agent_timeout"
-      verify_timeout_checks!(dir, timeouts) unless timeouts.empty?
+      # SessionEvidence authenticated the exact pre-amendment receipt.
+      # Its ambiguous decision remains immutable on the grading copy.
+      historical = review["status"] == "skipped_initial_error" && evidence["solver"] == "agent_timeout"
+      verify_timeout_checks!(dir, timeouts, require_timer: QuotaContinuation.registered?(plan)) unless historical || timeouts.empty?
       return
     end
     # Older frozen series used a tool-free critic and no submission cycle.
@@ -74,13 +78,23 @@ module Results
     end
   end
 
-  def verify_timeout_checks!(dir, phases)
+  def verify_timeout_checks!(dir, phases, require_timer: false)
     file = File.join(dir, "timeout_quota.json")
     receipt = read(File.expand_path("../../saved.json", dir))
     checks = read(file)
     raise "Missing or changed timeout evidence #{dir}" unless checks.is_a?(Array) &&
       checks.map { |check| check["phase"] } == phases && checks.all? { |check| check["decision"] == "ordinary" } &&
       receipt["timeout_quota_sha256"] == Digest::SHA256.file(file).hexdigest
+    checks.each do |check|
+      next unless require_timer || check.key?("timer")
+      rule = VerificationModes::TimeoutQuota
+      checked = Time.iso8601(check.fetch("checked_at"))
+      raise "Missing deadline evidence" unless check["exit_code"] == 124 && check["trigger"] == "timeout" &&
+        rule.fired?(check["timer"]&.transform_keys(&:to_sym)) && check["signal"] == "none" && !check["probe_error"] &&
+        Time.iso8601(check.fetch("probe_started_at")) <= checked && check["preflight"] == read("#{dir}/preflight.json") &&
+        rule.decision(:none, check["preflight"].map { |w| w.transform_keys(&:to_sym) },
+          check["windows"].map { |w| w.transform_keys(&:to_sym) }, checked, timeout: true) == :ordinary
+    end
   end
 
   def attempt_row(cell, attempt, metadata, result)
@@ -149,6 +163,9 @@ module Results
     delivery = dir && File.file?("#{dir}/delivery.json") ? read("#{dir}/delivery.json") : []
     early = delivery.select { |row| row["phase"] == "hook" }
     scored = result.dig("outcome", "scored") == true
+    if scored && critic["status"] == "skipped_initial_error" && result.dig("outcome", "name") == "agent_timeout"
+      critic = critic.merge("status" => "no_review_time")
+    end
     reward = result["reward"] if scored
     raise "Invalid score for #{cell["cell_id"]}" if scored && !(Numeric === reward && reward.between?(0, 1))
     solved = reward.positive? ? 1 : 0 if scored

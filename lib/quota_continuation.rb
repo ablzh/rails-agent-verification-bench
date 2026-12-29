@@ -14,6 +14,10 @@ module QuotaContinuation
   CELL = "r1__ft-active-storage-tracking__mode2-skills"
   WEEKLY_BOUNDARY = 51
   WEEKLY_CELL = "r1__ft-local-time-human-clock__mode4-batch"
+  DEADLINE_BOUNDARY = 103
+  DEADLINE_CELL = "r1__ft-entropy-sweep__mode6-critic"
+  # Positions with a second attempt before the deadline amendment.
+  RETRIED = [16, 51, 86].freeze
   module_function
 
   def registered?(plan) = plan.dig("inputs", "series") == ORIGINAL
@@ -29,6 +33,39 @@ module QuotaContinuation
     record && Digest::SHA256.file(File.join(path, "saved.json")).hexdigest == record.fetch("interrupted_receipt_sha256")
   end
 
+  def historical_deadline?(plan, cell, path)
+    registered?(plan) && cell["cell_id"] == DEADLINE_CELL && File.basename(path) == "attempt-001" &&
+      registration["solver_deadline"] && deadline_receipt?(path)
+  end
+
+  def deadline_receipt?(path)
+    file = File.join(path, "saved.json")
+    !File.symlink?(file) && Digest::SHA256.file(file).hexdigest ==
+      registration.fetch("solver_deadline").fetch("interrupted_receipt_sha256")
+  end
+
+  # The historical CLI error predates our timer notice. Only the exact
+  # registered receipt authorizes grading its saved patch. Recheck copied
+  # inputs too, including on a retry after a technical verifier failure.
+  def verify_deadline_source!(dir)
+    attempt = File.expand_path("../..", dir)
+    source = File.join(File.dirname(attempt), "attempt-001")
+    raise "Unregistered deadline" unless deadline_receipt?(source)
+    receipt = Results.read("#{source}/saved.json")
+    original = File.join(source, registration.fetch("model"), receipt.fetch("trial"))
+    meta = Results.read("#{attempt}/attempt.json")
+    valid = if attempt == source
+      File.expand_path(dir) == original && meta["series"] == registration.dig("solver_deadline", "prior_series")
+    else
+      meta["action"] == "reverify" && meta["series"] == registration.fetch("continuation_series")
+    end
+    raise "Wrong deadline source" unless valid && meta["cell_id"] == DEADLINE_CELL &&
+      Series.receipt(original, receipt.fetch("trial")) == receipt
+    expected = receipt.fetch("artifacts").merge("agent.patch" => receipt.fetch("patch_sha256"))
+    raise "Changed deadline evidence" unless Series.files(dir, expected.keys) == expected
+    raise "Changed trajectory" unless Series.files(original, ["trajectory.json"]) == Series.files(dir, ["trajectory.json"])
+  end
+
   # The pinned execution digest covers this module. Read it from the
   # committed addendum once, outside the measured work of any trial.
   def registration
@@ -38,10 +75,13 @@ module QuotaContinuation
       raise unless status.success? && File.binread(File.join(root, RECORD)) == bytes.b
       data = JSON.parse(bytes)
       weekly = data.fetch("weekly_interruption")
+      deadline = data.fetch("solver_deadline")
       raise unless data.fetch("original_series") == ORIGINAL && data.fetch("retry_cell") == CELL &&
         data.fetch("graded_at_amendment") == BOUNDARY - 1 && weekly.fetch("retry_cell") == WEEKLY_CELL &&
         weekly.fetch("graded_at_amendment") == WEEKLY_BOUNDARY - 1 &&
-        [ORIGINAL, weekly.fetch("prior_series"), data.fetch("continuation_series")].uniq.size == 3
+        deadline.fetch("cell") == DEADLINE_CELL && deadline.fetch("graded_at_amendment") == DEADLINE_BOUNDARY - 1 &&
+        deadline.fetch("adjudication") == "agent_timeout" && deadline.fetch("action") == "reverify" &&
+        [ORIGINAL, weekly.fetch("prior_series"), deadline.fetch("prior_series"), data.fetch("continuation_series")].uniq.size == 4
       data.freeze
     end
   end
@@ -64,6 +104,10 @@ module QuotaContinuation
                   (attempt == "attempt-002" && position == BOUNDARY))
       return weekly.fetch("prior_series")
     end
+    if (deadline = registration["solver_deadline"])
+      return deadline.fetch("prior_series") if (attempt == "attempt-001" && position <= DEADLINE_BOUNDARY) ||
+        (attempt == "attempt-002" && RETRIED.include?(position))
+    end
     registration.fetch("continuation_series")
   end
 
@@ -73,8 +117,8 @@ module QuotaContinuation
   def evidence_sha256(plan, runs, through: BOUNDARY)
     root = File.realpath(runs)
     inventory = {}
-    plan.fetch("cells").take(through).each do |cell|
-      attempts = through == WEEKLY_BOUNDARY && cell.fetch("cell_id") == CELL ? 2 : 1
+    plan.fetch("cells").take(through).each_with_index do |cell, i|
+      attempts = RETRIED.include?(i + 1) && i + 1 < through ? 2 : 1
       1.upto(attempts) do |number|
         base = "r#{cell.fetch('rep')}/#{cell.fetch('task')}/#{cell.fetch('mode')}/attempt-00#{number}"
         paths = %w[attempt.json saved.json] + Dir.glob("*/*/{trajectory.json,verifier.log}", base: "#{root}/#{base}")
@@ -97,6 +141,10 @@ module QuotaContinuation
     if (weekly = registration["weekly_interruption"])
       raise unless plan.fetch("cells").fetch(WEEKLY_BOUNDARY - 1).fetch("cell_id") == WEEKLY_CELL &&
         evidence_sha256(plan, runs, through: WEEKLY_BOUNDARY) == weekly.fetch("evidence_sha256")
+    end
+    if (deadline = registration["solver_deadline"])
+      raise unless plan.fetch("cells").fetch(DEADLINE_BOUNDARY - 1).fetch("cell_id") == DEADLINE_CELL &&
+        evidence_sha256(plan, runs, through: DEADLINE_BOUNDARY) == deadline.fetch("evidence_sha256")
     end
   rescue StandardError
     raise RunControl::Failure, "Cannot verify the High 02 addendum, schedule or archived attempts. Preserve the archive."
