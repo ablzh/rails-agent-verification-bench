@@ -11,7 +11,7 @@ module VerificationModes
 
     # agy writes AGY_ERROR on stderr, merged with its NDJSON stream.
     # Never combine fields from different records or inspect tool/model text.
-    def signal(output)
+    def signal(output, interrupted: false)
       return :uncertain unless output
       found = suspect = conflict = false
       output.each_line do |line|
@@ -36,6 +36,7 @@ module VerificationModes
           end
           suspect ||= event["event"] == "error" || THROTTLE.match?(text)
         when "result"
+          next if interrupted && !tagged && event["result"] == interrupted
           conflict = true unless event.dig("result", "status") == "ERROR"
           suspect = true
         end
@@ -46,6 +47,27 @@ module VerificationModes
       return :exhausted if found
 
       suspect ? :uncertain : :none
+    end
+
+    # A CLI can write a final ERROR while handling TERM. Only the timer
+    # supervising this invocation can distinguish expiry from a child exit.
+    def fired?(timer)
+      timer && timer[:fired] == true && timer[:limit_s].positive? &&
+        timer[:elapsed_s] + 0.001 >= timer[:limit_s] # Lemans rounds to milliseconds
+    end
+
+    def interrupted_result(raw)
+      id = raw["conversation_id"]
+      events = raw["streams"]&.last
+      return unless id.is_a?(String) && !id.empty? && events.is_a?(Array) &&
+        events.select { |e| e["event"] == "init" }.map { |e| e["conversation_id"] } == [id]
+      finals = events.select { |e| e["event"] == "result" }
+      return unless finals.one? && finals.first == events.last
+      final = finals.first["result"]
+      return unless final.is_a?(Hash) && final.values_at("conversation_id", "status", "finished_reason") == [id, "ERROR", "interrupted"]
+      return if THROTTLE.match?(final["error"].to_s) || final.key?("error_code") || final.key?("code_kind")
+
+      final
     end
 
     def decision(signal, before, limits, at, timeout:)
@@ -62,8 +84,7 @@ module VerificationModes
     end
 
     def check(response, task, invocation, artifacts, phase)
-      timeout = response.outcome.agent_timeout?
-      return response unless timeout || response.error? || (invocation && invocation.exit_code != 0)
+      return response unless response.outcome.agent_timeout? || response.error? || (invocation && invocation.exit_code != 0)
 
       VerificationModes.phase(:checking)
       before = Thread.current[:verification_preflight]
@@ -80,14 +101,24 @@ module VerificationModes
       end
       now ||= Time.now.utc
       Thread.current[:verification_control]&.event(:quota, windows: limits, measured: now.to_i) if limits
-      diagnostic = signal(invocation&.output)
+      timer = invocation&.timer
+      expired = invocation&.exit_code == 124 && fired?(timer)
+      raw = JSON.parse(response.raw_result) if expired && response.error? && response.raw_result
+      interrupted = interrupted_result(raw) if raw && raw["exit_code"] == 124
+      timeout = expired && (response.outcome.agent_timeout? || interrupted)
+      diagnostic = signal(invocation&.output, interrupted:)
       verdict = decision(diagnostic, before, limits, now, timeout:)
       checks = JSON.parse(artifacts.fetch("timeout_quota.json", "[]"))
       checks << { phase:, trigger: timeout ? "timeout" : "error", exit_code: invocation&.exit_code,
-        signal: diagnostic, http: diagnostic == :exhausted ? HTTP : nil,
+        timer:, adapter_outcome: response.outcome.status, signal: diagnostic, http: diagnostic == :exhausted ? HTTP : nil,
         preflight: before, probe_started_at: started.iso8601(6), checked_at: now.iso8601(6),
         windows: limits, probe_error:, decision: verdict }
       artifacts["timeout_quota.json"] = JSON.generate(checks)
+      if verdict == :ordinary && interrupted
+        raw["adapter"] = raw.slice("outcome", "error")
+        raw.merge!("outcome" => "agent_timeout", "error" => nil)
+        return response.with(outcome: Lemans::Result::Outcome.new(:agent_timeout), error: nil, raw_result: JSON.generate(raw))
+      end
       return response if verdict == :ordinary || response.error?
 
       detail = verdict == :quota ? "Confirmed quota interruption" : "Unresolved CLI interruption"

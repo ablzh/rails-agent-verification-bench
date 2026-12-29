@@ -180,3 +180,47 @@ puts "All six modes keep ordinary outcomes, ignore quoted text and skip probes o
 check_hold(remaining: [30, 50], diagnostics: ['Model quota exceeded{"event":"progress"}'])
 check_hold(remaining: [30, 50], no_init: true)
 puts "Missing initialization and diagnostics sharing a line with an event fail closed"
+
+Thread.current[:finish] = "interrupted"
+(1..6).each do |mode|
+  result = simulate(remaining: [100, 100], mode:)
+  raise "Deadline misclassified in mode #{mode}" unless result.outcome.agent_timeout? && !result.error? &&
+    decision(result) == "ordinary"
+  raw = JSON.parse(result.raw_result)
+  raise unless raw["outcome"] == "agent_timeout" && raw.dig("streams", 0, -1, "result", "status") == "ERROR" &&
+    raw["exit_code"] == 124 && result.usage.steps == 1
+  raise unless Thread.current[:env].calls.map(&:first) == [:initial]
+end
+%i[critic revision].each do |stall|
+  result = simulate(remaining: [42, 36], mode: 6, stall:)
+  report = JSON.parse(result.artifacts.fetch("critic.json"))
+  raise unless !result.error? && decision(result) == "ordinary" && Thread.current[:env].calls.last.first == stall
+  if stall == :critic
+    raise unless report["status"] == "review_timeout" && result.outcome.completed? && !report["verdict"]
+  else
+    raise unless result.outcome.agent_timeout? && report["status"] == "revision_triggered"
+  end
+end
+check_hold(remaining: [100, 100], no_init: true)
+check_hold(remaining: [100, 100], diagnostics: [diagnostic])
+check_hold(remaining: [100, 100], diagnostics: [final])
+check_hold(remaining: [100, 100], diagnostics: ['AGY_ERROR: {"error_code":503}'])
+check_hold(remaining: [100, 100], reset_in: -1)
+check_hold(remaining: [100, 0])
+check_hold(remaining: [100, "unknown"])
+raise unless decision(simulate(remaining: [100, 0], diagnostics: [diagnostic])) == "quota"
+Thread.current[:other_id] = "different-session"
+check_hold(remaining: [100, 100])
+Thread.current[:other_id] = nil
+Thread.current[:finish] = "internal_error"
+check_hold(remaining: [100, 100])
+[nil, "interrupted"].each do |reason|
+  Thread.current[:finish] = reason
+  Thread.current[:early] = 60
+  check_hold(remaining: [45, 76])
+  Thread.current[:early] = nil
+  Thread.current[:fired] = false
+  check_hold(remaining: [45, 76])
+  Thread.current[:fired] = true
+end
+puts "Only the harness deadline can resolve an interrupted CLI record, across all modes and phases"

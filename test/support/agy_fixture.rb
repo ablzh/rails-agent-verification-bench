@@ -75,7 +75,7 @@ class InMemoryRunner
       data.fetch("message").fetch("content")
     end
   end
-  def exec(command, timeout: nil, **)
+  def exec(command, timeout: nil, timer: nil, **)
 
     if command.include?("bin_verify --report")
       phase = command.split.last
@@ -101,7 +101,12 @@ class InMemoryRunner
     if Thread.current[:stall] == kind
       lines.clear if Thread.current[:no_init]
       lines.concat(Array(Thread.current[:diagnostics]))
-      return Receipt.new(lines.join("\n"), timeout, 124)
+      timer[:fired] = Thread.current.fetch(:fired, true) if timer
+      if (reason = Thread.current[:finish])
+        lines << JSON.generate(event: "result", result: { conversation_id: Thread.current[:other_id] || id,
+          status: "ERROR", finished_reason: reason, error: "Synthetic CLI shutdown" })
+      end
+      return Receipt.new(lines.join("\n"), Thread.current[:early] || timeout, 124)
     end
     if Thread.current[:reply] == :"quota_#{kind}"
       error = "Unexpected provider diagnostic QZ-17"
@@ -116,9 +121,11 @@ class InMemoryRunner
       return Receipt.new(lines.join("\n"), 60, 1)
     end
     if kind == :critic && Thread.current[:reply] == :timeout
-      return Receipt.new(lines.join("\n"), 300, 124)
+      timer[:fired] = true if timer
+      return Receipt.new(lines.join("\n"), timeout, 124)
     end
     if kind == :initial && @first == 5400
+      timer[:fired] = true if timer
       return Receipt.new(lines.join("\n"), @first, 124)
     end
     lines << JSON.generate(event: "result", result: { conversation_id: id, status: "SUCCESS", usage: usage, response: kind == :critic ? (Thread.current[:reply] == :quota_revision ? OBJECTION : Thread.current[:reply]) : "done" })

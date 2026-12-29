@@ -9,6 +9,11 @@ module VerificationModes
   # Do not give a restored conversation a second budget. Session preparation
   # and setup of the reviewer consume time before the actual CLI exec.
   class TimedEnvironment < SimpleDelegator
+    Invocation = Data.define(:result, :timer) do
+      def output = result.output
+      def exit_code = result.exit_code
+    end
+
     # Consume exactly one CLI invocation. The same environment may later
     # host the revision, whose cumulative transcript contains both calls.
     def take_invocation
@@ -32,7 +37,12 @@ module VerificationModes
 
     def exec(command, timeout: nil, **kwargs)
       return __getobj__.exec(command, timeout:, **kwargs) unless timeout && command.include?("agy --mode")
-      @invocation = bounded(command, **kwargs)
+      limit = remaining
+      raise DeadlineExpired unless limit.positive?
+      timer = { limit_s: limit, fired: false }
+      result = __getobj__.exec(command, timeout: limit, timer:, **kwargs)
+      @invocation = Invocation.new(result, timer.merge(elapsed_s: result.duration))
+      result
     end
   end
 

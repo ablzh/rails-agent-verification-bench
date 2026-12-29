@@ -150,7 +150,8 @@ class Lemans::Trial
         error = timeout ? nil : (quota ? "QZ-17" : "Individual quota reached.")
         response = Lemans::Agent::Response.new(outcome: Lemans::Result::Outcome.new(timeout ? :agent_timeout : :agent_error),
           usage:, error:)
-        invocation = Struct.new(:output, :exit_code).new(diagnostic, timeout ? 124 : 3)
+        timer = { limit_s: 5400, elapsed_s: 5400, fired: timeout }
+        invocation = Struct.new(:output, :exit_code, :timer).new(diagnostic, timeout ? 124 : 3, timer)
         artifacts = {}
         response = VerificationModes::TimeoutQuota.check(response, task, invocation, artifacts, :solver)
         artifacts.each { |name, bytes| save(name, bytes) }
