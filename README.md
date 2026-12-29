@@ -10,7 +10,7 @@ Built on [`rails/lemans`](https://github.com/rails/lemans) v2 (`2.0.0.rc.1` from
 
 The [v1.0 protocol](docs/protocol-v1.0.md) and [validation record](docs/validation-high-02.md) describe a fresh 360-cell series under `work/high-02/`. The [research plan](docs/research-plan.md) uses one set of 360 scheduled trials for three separate publications. The release numbers below are planned milestones.
 
-[High 02 Addendum 01](docs/protocol-v1.0-high-02-addendum-01.md) records subscription interruptions at cells 16 and 51 and the exploratory measure added after inspecting the first 15 grades. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) binds the continuation to the original schedule, all 52 archived attempts and their 50 grades.
+[High 02 Addendum 01](docs/protocol-v1.0-high-02-addendum-01.md) records subscription interruptions at cells 16 and 51, the deadline at cell 103 and the exploratory measure added after inspecting the first 15 grades. The [execution record](docs/protocol-v1.0-high-02-addendum-01.json) binds the continuation to the original schedule, all 106 archived attempts and their 102 grades.
 
 Seven grades and one interrupted attempt from the preliminary run informed the redesign. They stay in the archive and never enter the new sample. The [historical transport addendum](docs/protocol-v1.0-addendum-02.md) applies only to that preliminary series. Preserve its files and tags.
 
@@ -84,7 +84,7 @@ bundle exec ruby bin/freeze_manifest --verify
 bundle exec ruby test/repro_test.rb
 (
   set -e
-  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota browser_evidence audit storage_sensitivity required_checks matrix feedback hook_inputs hook_readiness hook_routing reaction session_evidence submission type_scope contrasts registration; do
+  for suite in base_modes smoke pipeline guards control dashboard critic timeout_quota deadline_recovery browser_evidence audit storage_sensitivity required_checks matrix feedback hook_inputs hook_readiness hook_routing reaction session_evidence submission type_scope contrasts registration; do
     bundle exec ruby "test/${suite}_test.rb"
   done
   bundle exec ruby bin/analyze --self-test
@@ -127,6 +127,7 @@ bundle exec ruby bin/setup_bench --ai-evals ../ai-evals \
   --base-image fizzy-high-02-base:v1 --billing-image fizzy-high-02-billing:v1
 bundle exec ruby bin/prepare_checks
 bundle exec ruby repro/bench.rb
+bundle exec ruby test/deadline_runtime_test.rb
 bundle exec ruby test/runtime_test.rb
 bundle exec ruby test/type_runtime_test.rb
 bundle exec ruby test/submission_runtime_test.rb
@@ -245,7 +246,11 @@ The agent, internal critic and revision require native subscription OAuth, the p
 
 #### If a CLI call fails or times out
 
-For every failed or timed-out solver, critic or revision call, the runner checks `agy usage` again before grading or advancing. Successful calls and verifier-only retries do not trigger this check. Wording never authorizes a quota retry. The [High 02 addendum](docs/protocol-v1.0-high-02-addendum-01.md) records two exceptions restricted to the original receipts for cells 16 and 51.
+For every failed or timed-out solver, critic or revision call, the runner checks `agy usage` again before grading or advancing. Successful calls and verifier-only retries do not trigger this check. Wording never authorizes a quota retry. The [High 02 addendum](docs/protocol-v1.0-high-02-addendum-01.md) records two quota exceptions restricted to the original receipts for cells 16 and 51.
+
+The sandbox records a separate timer notice for each CLI invocation. An ordinary deadline requires that notice, exit 124, the elapsed invocation allowance and clear quota evidence. The CLI can exit silently after initialization or report a structured interruption in the same conversation. A child returning 124 on its own cannot establish expiry.
+
+For [cell 103](docs/protocol-v1.0-high-02-addendum-01.md#cell-103--29-december-2026-utc) the registered receipt authorizes verifier-only recovery. The normal resume command first checks the archive and grades the saved patch in a clean container. No solver, reviewer, revision or quota request runs for that recovery. The first valid grade is final. The next solver is cell 104.
 
 When `agy usage` reports `weekly 0%` with a future reset and `5h disabled` without a reset, the dashboard shows both values. The weekly reset determines when to check again. A disabled window never grants permission to start. Both windows must return positive numeric balances and valid future resets before a new solver starts. Other disabled combinations stop the series. For a failed post-call measurement, inspect the sanitized `probe_error` in the private `timeout_quota.json`.
 

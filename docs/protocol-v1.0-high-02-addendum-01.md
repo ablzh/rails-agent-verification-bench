@@ -1,6 +1,6 @@
 # Stage 1 v1.0 · High 02 · Addendum 01
 
-**27–28 December 2026 UTC · Subscription quota interruptions and exploratory analysis**
+**27–29 December 2026 UTC · Subscription interruptions, deadlines and exploratory analysis**
 
 We adopted the first recovery rule after 15 valid grades. The edition at commit
 `5f88ac90b02862a4092bbb3a270adb5350697c7d` used diagnostic wording.
@@ -9,14 +9,17 @@ test with a native diagnostic and a fresh quota probe before resuming.
 The [previous edition](https://github.com/ablzh/rails-agent-verification-bench/blob/6360c400a8925c4a05f0f51393cb7fed6defc185/docs/protocol-v1.0-high-02-addendum-01.md)
 also recorded the exploratory analysis below. After 36 further attempts
 and 35 additional grades we amended the handling of a disabled five-hour
-window. Both decisions precede their respective retries.
+window. Both decisions precede their respective retries. The
+[28 December edition](https://github.com/ablzh/rails-agent-verification-bench/blob/c1cf8600e4a004a039275e843dde24fb06413179/docs/protocol-v1.0-high-02-addendum-01.md)
+remains in Git. We adopted this amendment after another 54 attempts and
+52 grades, before grading cell 103.
 
 The [original protocol](protocol-v1.0.md) and its
 [registration](protocol-v1.0.json) remain at `protocol-v1.0-high-02`,
 commit `1a63658a11c7c74edd6ba245230c37edacddd9fa`. The
 [execution record](protocol-v1.0-high-02-addendum-01.json) identifies the
-three runner versions used or scheduled for collection, the unchanged
-schedule and the evidence retained at both transitions.
+four runner versions used or scheduled for collection, the unchanged
+schedule and the evidence retained at all three transitions.
 The [checksum list](protocol-v1.0-high-02-addendum-01.sha256)
 covers this checkout except the list itself. The earlier study's critic
 recovery exception has no effect here.
@@ -72,6 +75,36 @@ quota record and receipt. The original attempt remains ungraded. The
 to the schedule and archive. The top-level historical receipt and
 `graded_at_amendment` still describe cell 16.
 
+## Cell 103 · 29 December 2026 UTC
+
+At 22:41:38 UTC on 28 December the runner stopped during the initial
+solver phase of `r1__ft-entropy-sweep__mode6-critic`. The archive held
+106 attempts, including 102 grades, three quota interruptions and this
+ungraded attempt. The critic had never started. The solver's CLI was
+waiting for a background SQL benchmark. The executor recorded 5,399.939
+seconds against a shared 5,400-second budget, exit 124 and a final CLI
+result with status `ERROR` and `finished_reason` set to `interrupted`.
+The pinned Lemans adapter only recognized exit 124 as a timeout in the
+absence of a final result. Our quota guard classified this call as
+ambiguous and stopped the series before verification.
+
+Both balances were positive before the call (20% and 44%) and at the
+post-call probe (100% and 100%). Neither scheduled reset time had passed.
+The increase remains unexplained. These readings alone cannot rule out
+an intervening reset. There was no recorded HTTP quota rejection. An
+isolated replay without the CLI or network reproduced the slow query
+and sustained CPU use. We stopped that diagnostic early. Its full
+runtime and the original process's CPU use remain unknown.
+
+We inspected the interruption, including the state of the saved patch,
+before this decision. No verifier score was available. The elapsed time,
+exit status, recorded background work and absence of a provider rejection
+support adjudicating this specific interruption as a solver timeout.
+There was no separate timer notice in the old runner. The exception
+applies only to the exact receipt in `solver_deadline`. The original
+`agent_error`, ambiguous quota decision, session and patch remain intact.
+No additional generation or review is allowed.
+
 ## Evidence required for subsequent attempts
 
 This rule supersedes text-based recognition for both failed CLI calls and
@@ -104,6 +137,32 @@ two positive balances stop the series without grading or automatic retry.
 An ordinary timeout with two positive windows, no crossed reset and no
 throttling signal retains the original grading rule.
 
+### Confirming an ordinary deadline
+
+The solver, independent critic and revision still share one 90-minute
+budget. The sandbox runs each CLI call under GNU timeout for the remaining
+allowance. It directs the timer's own notification to a fresh file under
+`/run` outside the solver's write access. The CLI's stdout and stderr
+remain in the invocation log. On exit 124 the runner checks the separate
+notice. It records the allowance, duration, notice flag and adapter
+classification alongside the quota evidence.
+
+An ordinary deadline requires exit 124, a timer notice and elapsed time
+covering the invocation allowance within one millisecond of rounding.
+The adapter may report a timeout after initialization with no final record.
+It may also report an error when the CLI handles termination and emits
+one final `ERROR` with structured reason `interrupted` in the same
+initialized conversation. Preserve the native stream and adapter error.
+Only this matching event can be discounted when checking for conflicting
+diagnostics. The quota rule above still takes precedence. Early exit 124,
+an unproven deadline, another error, or conflicting evidence leaves the
+attempt ungraded unless the quota interruption rule applies.
+
+Grade the work left at expiry. If time expires during review, use the
+solver's draft and retain the incomplete review without approval. If it
+expires during revision, use the final working tree. The decision uses
+no score or assessment of the patch.
+
 The receipt covers `timeout_quota.json` for both errors and deadlines.
 It records the phase, trigger, diagnostic classification, preflight,
 probe times, validated windows when available, and decision. On a probe
@@ -114,6 +173,8 @@ at the measurement time. It cannot use the current balance to overturn
 an ambiguous failure.
 
 ## Recovery
+
+### Quota interruptions
 
 1. Keep all 50 grades and all 52 archived attempts in place. Count the
    first attempts at cells 16 and 51 as separate quota interruptions.
@@ -133,6 +194,22 @@ an ambiguous failure.
    in the original order. Preserve each attempt's usage and report
    interruptions separately. The denominator remains 360 scheduled cells.
 
+### Solver deadline at cell 103
+
+1. Verify the original schedule and all 106 archived attempts, including
+   second attempts at cells 16, 51 and 86. Keep all 102 grades unchanged.
+2. At the next normal resume, reserve `attempt-002` for cell 103 with
+   action `reverify` linked to the original trial. Use the existing
+   single-step verifier in a fresh sandbox. Skip the solver, critic,
+   revision and quota probe. Require the archived patch and agent
+   evidence to match the registered source byte for byte.
+3. Keep the original attempt ungraded. Count its usage once. The grading
+   copy records the effective `agent_timeout` outcome and the original
+   session evidence. The export records that no review time remained.
+   A technical verifier error permits checking only that same patch,
+   within the existing retry limit. Keep the first valid score, including
+   zero or partial credit, then continue at cell 104 in schedule order.
+
 ## Identity and verification
 
 The schedule retains its original bytes and series ID. All inputs other
@@ -145,12 +222,14 @@ each corresponding result or attempt.
 | --- | --- |
 | Cells 1–16, attempt 001 | `original_series` |
 | Cell 16, attempt 002, and cells 17–51, attempt 001 | `weekly_interruption.prior_series` |
-| Cell 51, attempt 002, and subsequent attempts | `continuation_series` |
+| Cell 51, attempt 002, through cell 103, attempt 001, including the retry at 86 | `solver_deadline.prior_series` |
+| Cell 103, attempt 002, and subsequent attempts | `continuation_series` |
 
 The evidence digest is SHA-256 of a compact JSON object in schedule order.
 The original digest covers attempts 001 through cell 16. The second digest
-covers all 52 attempts through cell 51, including attempt 002 immediately
-after cell 16's first attempt. Each maps paths relative to `matrix-runs/`
+covers all 52 attempts through cell 51. The third covers all 106 attempts
+through cell 103. Include second attempts immediately after their
+respective first attempts. Each maps paths relative to `matrix-runs/`
 to file SHA-256 values, sorted by relative name within each attempt. It covers
 `attempt.json`, `saved.json` and the original `trajectory.json` and
 `verifier.log` files where present. The runner checks receipts against
@@ -161,7 +240,9 @@ The model `gemini-helium-high`, CLI, tasks, modes, prompts, images, isolation,
 time budgets, grading, registered analyses, seed 295 and 60/24 controls are unchanged.
 Offline simulations exercise unfamiliar error messages, conflicting codes, both
 windows, stop and resume, fresh retries, verifier-only recovery, rejection
-of altered inputs and the three execution IDs. These tests cannot establish
+of altered inputs and the four execution IDs. Container checks cover a
+silent deadline, a termination handler that emits an interruption record,
+a child claiming a timeout and a verifier-only restart. These tests cannot establish
 future provider availability.
 
 ## Exploratory share of required hidden checks passed

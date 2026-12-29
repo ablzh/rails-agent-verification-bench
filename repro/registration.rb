@@ -47,14 +47,18 @@ module Repro
       raise "Unregistered continuation" unless QuotaContinuation.registered?(plan) &&
         QuotaContinuation.matching_inputs?(plan, current) &&
         current.fetch("code") == old.fetch("code").merge(amendment.fetch("measurement_changes_sha256"))
-      # Rebuild the intervening runner ID from the prior edition, including
-      # the original ordering of measured paths and the same non-code inputs.
-      prior = JSON.parse(git(ROOT, "show", "#{amendment.fetch('previous_addendum_commit')}:#{QuotaContinuation::RECORD}"))
-      code = old.fetch("code").merge(prior.fetch("measurement_changes_sha256")).sort.to_h
-      middle = old.except("series").merge("code" => code)
-      digest = Digest::SHA256.hexdigest(JSON.generate([plan.except("inputs"), middle]))
-      raise "Wrong intermediate runner" unless digest == prior.fetch("continuation_series") &&
-        digest == amendment.fetch("weekly_interruption").fetch("prior_series")
+      # Rebuild each intervening runner from the published edition with
+      # the same non-code inputs and original ordering of measured paths.
+      edition = amendment
+      %w[solver_deadline weekly_interruption].each do |boundary|
+        prior = JSON.parse(git(ROOT, "show", "#{edition.fetch('previous_addendum_commit')}:#{QuotaContinuation::RECORD}"))
+        code = old.fetch("code").merge(prior.fetch("measurement_changes_sha256")).sort.to_h
+        middle = old.except("series").merge("code" => code)
+        digest = Digest::SHA256.hexdigest(JSON.generate([plan.except("inputs"), middle]))
+        raise "Wrong intermediate runner" unless digest == prior.fetch("continuation_series") &&
+          digest == edition.fetch(boundary).fetch("prior_series")
+        edition = prior
+      end
       schedule_sha = Digest::SHA256.hexdigest(JSON.pretty_generate(plan))
       raise "Changed original schedule" unless schedule_sha == amendment.fetch("schedule_sha256")
       plan.fetch("inputs").slice("series", "profile").merge(

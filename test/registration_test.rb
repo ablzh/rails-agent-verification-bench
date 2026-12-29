@@ -8,8 +8,27 @@ amendment = QuotaContinuation.registration
 changes = amendment.fetch("measurement_changes_sha256")
 raise "Unexpected measurement changes" unless changes.keys.sort ==
   %w[bin/run_matrix lib/critic.rb lib/dashboard.rb lib/provider.rb lib/quota_continuation.rb lib/results.rb
-     lib/series.rb lib/submission.rb lib/timeout_quota.rb]
+     lib/sandbox.rb lib/series.rb lib/session_evidence.rb lib/submission.rb lib/timeout_quota.rb]
 prior = JSON.parse(Repro.git(Repro::ROOT, "show", "#{amendment.fetch('previous_addendum_commit')}:#{QuotaContinuation::RECORD}"))
+deadline = amendment.fetch("solver_deadline")
+raise "Wrong deadline recovery" unless deadline.fetch("prior_series") == prior.fetch("continuation_series") &&
+  deadline.fetch("prior_normalized_bench_sha256") == prior.fetch("normalized_bench_sha256") &&
+  deadline.fetch("prior_runner_commit") == prior.fetch("runner_commit") &&
+  amendment.fetch("main_attempts_between_editions") == 54 && prior.fetch("main_attempts_between_editions") == 36 &&
+  deadline.values_at("graded_at_amendment", "attempts_at_amendment", "ungraded_attempts_at_amendment",
+    "source_attempt", "scope", "original_decision", "adjudication", "action") ==
+    [102, 106, 4, 1, "exact_receipt_only", "ambiguous", "agent_timeout", "reverify"] &&
+  deadline.values_at("generation_allowed", "historical_timer_notice", "historical_post_error_reading",
+    "grade_known_at_amendment", "reset_cause_known") == [false, false, true, false, false] &&
+  deadline["second_attempt_positions"] == [16, 51, 86] &&
+  %w[evidence_sha256 interrupted_receipt_sha256].all? { |key| deadline.fetch(key).match?(/\A[a-f0-9]{64}\z/) }
+timer = amendment.fetch("subsequent_deadline")
+raise "Wrong timer rule" unless timer.values_at("phases", "exit_code", "isolated_timeout_notice", "cli_final",
+  "same_conversation", "positive_windows", "crossed_preflight_reset_allowed", "throttling_signal_allowed",
+  "ordinary", "ambiguous") == [%w[solver critic revision], 124, true, %w[absent interrupted],
+    true, %w[5h weekly], false, false, "grade_available_work", "stop_ungraded"]
+raise "Changed prior decisions" unless %w[weekly_interruption subsequent_quota_retry].all? { |key| prior[key] == amendment[key] }
+prior = JSON.parse(Repro.git(Repro::ROOT, "show", "#{prior.fetch('previous_addendum_commit')}:#{QuotaContinuation::RECORD}"))
 fixed = %w[original_series schedule_sha256 evidence_sha256 retry_cell interrupted_at_utc graded_at_amendment
            interrupted_receipt_sha256 historical_post_error_reading]
 raise "Changed historical recovery" unless prior.values_at(*fixed) == amendment.values_at(*fixed) &&
@@ -18,7 +37,7 @@ raise "Changed historical recovery" unless prior.values_at(*fixed) == amendment.
 weekly = amendment.fetch("weekly_interruption")
 raise "Wrong weekly recovery" unless weekly.fetch("prior_series") == prior.fetch("continuation_series") &&
   weekly.fetch("prior_normalized_bench_sha256") == prior.fetch("normalized_bench_sha256") &&
-  weekly.fetch("prior_runner_commit") == prior.fetch("runner_commit") && amendment["main_attempts_between_editions"] == 36 &&
+  weekly.fetch("prior_runner_commit") == prior.fetch("runner_commit") &&
   weekly.values_at("graded_at_amendment", "attempts_at_amendment", "ungraded_attempts_at_amendment",
     "retry_from_attempt", "scope", "original_decision", "adjudication") == [50, 52, 2, 1, "exact_receipt_only", "ambiguous", "quota"] &&
   weekly["historical_post_error_reading"] == false && weekly.dig("later_diagnostic", "historical_measurement") == false &&
@@ -70,6 +89,17 @@ puts "Runtime, submission, routing, independent review and analysis contract ver
 plan = Repro.design
 raise "Changed retry cell" unless plan.fetch("cells")[15].fetch("cell_id") == amendment.fetch("retry_cell")
 raise "Changed weekly retry cell" unless plan.fetch("cells")[50].fetch("cell_id") == weekly.fetch("retry_cell")
+raise "Changed deadline cell" unless plan.fetch("cells")[102].fetch("cell_id") == deadline.fetch("cell")
+bound = plan.merge("inputs" => { "series" => amendment["original_series"] })
+ids = (1..103).flat_map do |i|
+  count = deadline.fetch("second_attempt_positions").include?(i) ? 2 : 1
+  (1..count).map { |n| QuotaContinuation.execution_series(bound, plan["cells"][i-1], format("attempt-%03d", n)) }
+end
+raise "Old attempts relabeled" unless ids == [amendment["original_series"]] * 16 +
+  [weekly["prior_series"]] * 36 + [deadline["prior_series"]] * 54 &&
+  QuotaContinuation.execution_series(bound, plan["cells"][102], "attempt-002") == amendment["continuation_series"] &&
+  QuotaContinuation.execution_series(bound, plan["cells"][103], "attempt-001") == amendment["continuation_series"]
+puts "All four execution IDs, the 106 archived positions and the verification-only boundary verified"
 raise "Unexpected design" unless plan.fetch("cells").size == 360 && !plan.key?("inputs")
 raise "Unstable schedule" unless plan == Repro.design
 raise "Changed order" unless Digest::SHA256.hexdigest(JSON.generate(plan.fetch("cells"))) == registration.fetch("cell_order_sha256")
